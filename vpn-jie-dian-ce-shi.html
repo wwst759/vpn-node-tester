@@ -1,0 +1,789 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>VPN 节点测试</title>
+<style>
+  :root{
+    --bg:#eef1f5; --card:#ffffff; --card2:#f6f8fa; --ink:#131a24; --sub:#5b6a7a;
+    --line:#dde4ec; --accent:#0a8a6a; --accent-ink:#ffffff; --blue:#1668c4;
+    --good:#0a8a6a; --warn:#c07a00; --bad:#c93a3a; --chip:#e8eef4;
+    --shadow:0 1px 3px rgba(16,30,48,.08),0 8px 24px rgba(16,30,48,.05);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0a1018; --card:#121c28; --card2:#0e1621; --ink:#e8eef5; --sub:#93a5b8;
+      --line:#223144; --accent:#14b98c; --accent-ink:#04150f; --blue:#5ea8ec;
+      --good:#1fc79b; --warn:#e8a63d; --bad:#ef6a6a; --chip:#1a2839;
+      --shadow:0 1px 3px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.3);
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  main{max-width:880px;margin:0 auto;padding:16px 14px 40px}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+  button{font:inherit;cursor:pointer;border:none;border-radius:12px;min-height:44px;padding:10px 16px}
+  button:disabled{opacity:.55;cursor:default}
+
+  /* 顶部操作区 */
+  .hero{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);padding:18px}
+  .hero p.lead{margin:0 0 4px;font-size:15px;line-height:1.55}
+  .hero p.lead b{color:var(--accent)}
+  .status{display:flex;align-items:center;gap:8px;color:var(--sub);font-size:13px;margin:10px 0 14px;min-height:20px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--sub);flex:none}
+  .dot.run{background:var(--warn);animation:pulse 1s infinite alternate}
+  .dot.ok{background:var(--good)}
+  .dot.err{background:var(--bad)}
+  @keyframes pulse{from{opacity:.35}to{opacity:1}}
+  @media (prefers-reduced-motion:reduce){.dot.run{animation:none}}
+  .actions{display:flex;gap:10px;flex-wrap:wrap}
+  .btn-main{flex:1 1 180px;background:var(--accent);color:var(--accent-ink);font-size:17px;font-weight:700;padding:14px 18px;border-radius:14px}
+  .btn-sub{flex:1 1 130px;background:var(--chip);color:var(--ink);font-size:15px;font-weight:600;border:1px solid var(--line)}
+  .hero .note{color:var(--sub);font-size:12.5px;margin:12px 2px 0;line-height:1.5}
+
+  section.card{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);padding:18px;margin-top:14px}
+  section.card h2{margin:0 0 2px;font-size:17px;display:flex;align-items:center;gap:8px}
+  section.card h2 .tag{margin-left:auto;font-size:12px;font-weight:600;color:var(--sub)}
+  section.card .desc{color:var(--sub);font-size:13px;margin:0 0 14px;line-height:1.55}
+
+  .ip-big{font-size:clamp(22px,6vw,32px);font-weight:700;letter-spacing:.2px;word-break:break-all;line-height:1.25}
+  .ip-loc{font-size:16px;margin-top:4px}
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .badge{background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:13px;font-weight:600}
+  .badge.good{color:var(--good)} .badge.warn{color:var(--warn)} .badge.bad{color:var(--bad)}
+  .kv{display:grid;grid-template-columns:1fr 1fr;gap:0;margin-top:14px;border-top:1px solid var(--line)}
+  .kv div{padding:10px 4px;border-bottom:1px solid var(--line);min-width:0}
+  .kv dt{color:var(--sub);font-size:12.5px;margin:0 0 3px}
+  .kv dd{margin:0;font-size:14.5px;font-weight:600;word-break:break-all}
+  @media (max-width:520px){.kv{grid-template-columns:1fr}}
+  .mini-btn{background:var(--chip);border:1px solid var(--line);color:var(--ink);font-size:13px;font-weight:600;min-height:38px;padding:7px 14px;border-radius:10px}
+  .row-btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+
+  /* 纯净度 */
+  .purity-flex{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+  .gauge{flex:none;width:168px;text-align:center}
+  .gauge svg{width:168px;height:100px;display:block}
+  .gauge .score{font-size:40px;font-weight:800;line-height:1;margin-top:-52px;font-variant-numeric:tabular-nums}
+  .gauge .verdict{font-size:15px;font-weight:700;margin-top:6px}
+  .signals{flex:1 1 280px;min-width:0}
+  .sig{display:flex;align-items:baseline;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line);font-size:14px}
+  .sig:last-child{border-bottom:none}
+  .sig .name{color:var(--sub);flex:none;width:118px}
+  .sig .val{font-weight:600;flex:1;min-width:0;word-break:break-word}
+  .sig .pts{flex:none;font-weight:700;font-variant-numeric:tabular-nums}
+  .pts.neg{color:var(--bad)} .pts.zero{color:var(--good)} .pts.na{color:var(--sub);font-weight:500}
+  .deep-links{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  .deep-links a{display:inline-flex;align-items:center;min-height:40px;padding:8px 14px;border-radius:10px;background:var(--chip);border:1px solid var(--line);color:var(--blue);text-decoration:none;font-size:14px;font-weight:600}
+
+  /* 网速 */
+  .speed-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  @media (max-width:640px){.speed-grid{grid-template-columns:1fr 1fr}}
+  .speed-cell{background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:14px 12px;text-align:center}
+  .speed-cell .label{color:var(--sub);font-size:13px;font-weight:600}
+  .speed-cell .num{font-size:clamp(26px,7vw,38px);font-weight:800;line-height:1.15;margin-top:4px;font-variant-numeric:tabular-nums}
+  .speed-cell .unit{color:var(--sub);font-size:12.5px}
+  .bar{height:8px;border-radius:99px;background:var(--chip);overflow:hidden;margin-top:14px}
+  .bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:99px;transition:width .25s ease}
+  .speed-phase{color:var(--sub);font-size:13px;margin-top:8px;min-height:18px}
+
+  /* 连通性 */
+  .sites{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  @media (max-width:640px){.sites{grid-template-columns:1fr 1fr}}
+  .site{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;align-items:center;gap:10px;min-width:0}
+  .site .sdot{width:10px;height:10px;border-radius:50%;background:var(--sub);flex:none}
+  .site.ok .sdot{background:var(--good)} .site.fail .sdot{background:var(--bad)} .site.slow .sdot{background:var(--warn)}
+  .site .sname{font-weight:700;font-size:15px}
+  .site .sms{margin-left:auto;color:var(--sub);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+  /* 泄漏 */
+  .leak{padding:11px 2px;border-bottom:1px solid var(--line);font-size:14.5px;line-height:1.6}
+  .leak:last-child{border-bottom:none}
+  .leak b.t{display:block;font-size:15px}
+  .leak .r{color:var(--sub)}
+  .leak .r .ok{color:var(--good);font-weight:700}
+  .leak .r .warn{color:var(--warn);font-weight:700}
+  .leak .r .bad{color:var(--bad);font-weight:700}
+
+  /* 对比记录 */
+  .rec{border:1px solid var(--line);background:var(--card2);border-radius:14px;padding:12px 14px;margin-top:10px}
+  .rec .r1{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
+  .rec .r1 b{font-size:15px}
+  .rec .r1 span{color:var(--sub);font-size:13px}
+  .rec .r2{color:var(--sub);font-size:13.5px;margin-top:5px;line-height:1.6;font-variant-numeric:tabular-nums;word-break:break-all}
+  .empty{color:var(--sub);font-size:14px;line-height:1.6}
+  footer{color:var(--sub);font-size:12.5px;line-height:1.7;margin-top:18px;padding:0 4px}
+  footer a{color:var(--blue)}
+  .toast{position:fixed;left:50%;bottom:calc(22px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));transform:translateX(-50%) translateY(16px);background:var(--ink);color:var(--bg);padding:11px 20px;border-radius:99px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;z-index:9;max-width:92vw;text-align:center}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<main>
+  <div class="hero">
+    <p class="lead">挂上 VPN、选好节点后点<b>「全面测试」</b>，测当前出口 IP、纯净度、网速和常用站点连通性。换一个节点再测一次，就能对比哪个节点更好。</p>
+    <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">打开页面已自动检测出口 IP…</span></div>
+    <div class="actions">
+      <button class="btn-main" id="btnFull">全面测试（含测速）</button>
+      <button class="btn-sub" id="btnQuick">只测 IP / 纯净度</button>
+      <button class="btn-sub" id="btnSpeed">只测网速</button>
+    </div>
+    <p class="note">所有检测都在你手机浏览器里、走你当前这条连接实测。测速走 Cloudflare 节点，大约消耗 20–60 MB 流量，流量紧张时慎点。</p>
+  </div>
+
+  <section class="card" id="secIp">
+    <h2>出口节点 <span class="tag" id="ipTime"></span></h2>
+    <p class="desc">网站看到的你，就是这个 IP。位置和运营商对不对得上你选的节点，一眼能看出来。</p>
+    <div class="ip-big mono" id="exitIp">检测中…</div>
+    <div class="ip-loc" id="exitLoc"></div>
+    <div class="badges" id="exitBadges"></div>
+    <dl class="kv">
+      <div><dt>运营商 / 组织</dt><dd id="kvIsp">—</dd></div>
+      <div><dt>ASN</dt><dd id="kvAsn" class="mono">—</dd></div>
+      <div><dt>IPv4 出口</dt><dd id="kvV4" class="mono">—</dd></div>
+      <div><dt>IPv6 出口</dt><dd id="kvV6" class="mono">—</dd></div>
+      <div><dt>Cloudflare 接入点</dt><dd id="kvColo">—</dd></div>
+      <div><dt>IP 所在时区</dt><dd id="kvTz">—</dd></div>
+    </dl>
+    <div class="row-btns">
+      <button class="mini-btn" id="btnCopyIp">复制出口 IP</button>
+    </div>
+  </section>
+
+  <section class="card" id="secPurity">
+    <h2>IP 纯净度 <span class="tag">多库交叉参考分</span></h2>
+    <p class="desc">分数越高越像普通家庭宽带，越不容易被网站弹验证码、限流或封号。下面每一项扣分都写明了来源；这不是 ping0 / Scamalytics 的官方风控值，要深查点最下面两个链接。</p>
+    <div class="purity-flex">
+      <div class="gauge">
+        <svg viewBox="0 0 168 100" aria-hidden="true">
+          <path d="M14 92 A70 70 0 0 1 154 92" fill="none" stroke="var(--chip)" stroke-width="13" stroke-linecap="round"/>
+          <path id="gaugeArc" d="M14 92 A70 70 0 0 1 154 92" fill="none" stroke="var(--good)" stroke-width="13" stroke-linecap="round"
+                stroke-dasharray="220" stroke-dashoffset="220" style="transition:stroke-dashoffset .8s ease,stroke .3s"/>
+        </svg>
+        <div class="score" id="purityScore">--</div>
+        <div class="verdict" id="purityVerdict">等待检测</div>
+      </div>
+      <div class="signals" id="signals">
+        <div class="sig"><span class="name">检测中</span><span class="val">正在查询多个 IP 数据库…</span><span class="pts na"></span></div>
+      </div>
+    </div>
+    <div class="deep-links">
+      <a href="https://ping0.cc/" target="_blank" rel="noopener">ping0 深查：风控值 / 原生 IP ↗</a>
+      <a id="scamLink" href="https://scamalytics.com/ip/" target="_blank" rel="noopener">Scamalytics 深查：欺诈分 ↗</a>
+    </div>
+  </section>
+
+  <section class="card" id="secSpeed">
+    <h2>网速 <span class="tag">Cloudflare 测速点</span></h2>
+    <p class="desc">延迟越低、抖动越小，刷视频和聊天越跟手；下载决定看视频清不清，上传影响发图发视频。</p>
+    <div class="speed-grid">
+      <div class="speed-cell"><div class="label">延迟 Ping</div><div class="num" id="spPing">--</div><div class="unit">毫秒 ms</div></div>
+      <div class="speed-cell"><div class="label">抖动</div><div class="num" id="spJitter">--</div><div class="unit">毫秒 ms</div></div>
+      <div class="speed-cell"><div class="label">下载</div><div class="num" id="spDown">--</div><div class="unit">Mbps</div></div>
+      <div class="speed-cell"><div class="label">上传</div><div class="num" id="spUp">--</div><div class="unit">Mbps</div></div>
+    </div>
+    <div class="bar"><i id="speedBar"></i></div>
+    <div class="speed-phase" id="speedPhase">还没测速，点上方「全面测试」或「只测网速」。</div>
+  </section>
+
+  <section class="card" id="secSites">
+    <h2>常用站点连通性</h2>
+    <p class="desc">从你当前节点直接连这些站点，显示连上要多久。连不上的会标红——多半是这个节点被封或线路不通。</p>
+    <div class="sites" id="sites"></div>
+  </section>
+
+  <section class="card" id="secLeak">
+    <h2>泄漏检查</h2>
+    <p class="desc">看看有没有绕过 VPN 暴露真实地址的口子。</p>
+    <div class="leak"><b class="t">WebRTC 泄漏</b><span class="r" id="leakRtc">检测中…</span></div>
+    <div class="leak"><b class="t">IPv6 出口</b><span class="r" id="leakV6">检测中…</span></div>
+    <div class="leak"><b class="t">时区一致性</b><span class="r" id="leakTz">检测中…</span></div>
+  </section>
+
+  <section class="card" id="secHistory">
+    <h2>节点对比记录 <span class="tag">本页内保存，刷新清空</span></h2>
+    <p class="desc">每次「全面测试」完成会自动记一条。换节点测几次，横向比纯净度、延迟和网速，挑最好的那个。</p>
+    <div id="history"><p class="empty">还没有记录。先跑一次全面测试。</p></div>
+    <div class="row-btns">
+      <button class="mini-btn" id="btnAddRec">把当前结果加入对比</button>
+      <button class="mini-btn" id="btnCopyReport">复制对比报告</button>
+      <button class="mini-btn" id="btnClearRec">清空记录</button>
+    </div>
+  </section>
+
+  <footer>
+    数据来源：出口与类型判定 ipwho.is / IPinfo，代理标记 IPinfo Blackbox 与 FreeIPAPI，接入点与测速 Cloudflare（speed.cloudflare.com）。
+    纯净度为本页按上述信号汇总的参考分，各家数据库口径不同，重要账号登录前建议再用 ping0、Scamalytics 交叉确认。
+  </footer>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  var state = {
+    ip:null, ipv4:null, ipv6:null, loc:"", countryCode:"", isp:"", asn:"", type:"",
+    colo:"", tz:"", purity:null, verdict:"", ping:null, jitter:null, down:null, up:null,
+    running:false, records:[]
+  };
+
+  function toast(msg){
+    var t = $("toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(t._h); t._h = setTimeout(function(){ t.classList.remove("show"); }, 2400);
+  }
+  function setStatus(kind, text){
+    $("statusDot").className = "dot" + (kind ? " " + kind : "");
+    $("statusText").textContent = text;
+  }
+  function fetchT(url, opts, timeoutMs){
+    opts = opts || {}; timeoutMs = timeoutMs || 10000;
+    var ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+    if (ctl) opts.signal = ctl.signal;
+    opts.cache = "no-store";
+    var timer = ctl ? setTimeout(function(){ ctl.abort(); }, timeoutMs) : null;
+    return fetch(url, opts).then(function(r){
+      if (timer) clearTimeout(timer);
+      return r;
+    }, function(e){
+      if (timer) clearTimeout(timer);
+      throw e;
+    });
+  }
+  function getJSON(url, timeoutMs){
+    return fetchT(url, {}, timeoutMs).then(function(r){
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    });
+  }
+  function getText(url, timeoutMs){
+    return fetchT(url, {}, timeoutMs).then(function(r){
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.text();
+    });
+  }
+  function bust(url){ return url + (url.indexOf("?") >= 0 ? "&" : "?") + "_=" + Date.now(); }
+  function fmt(n, d){
+    if (n == null || !isFinite(n)) return "--";
+    return n >= 100 ? String(Math.round(n)) : n.toFixed(d == null ? 1 : d);
+  }
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+
+  var TYPE_CN = {
+    hosting:"机房 / 托管 IP", business:"商业宽带", isp:"运营商宽带",
+    residential:"住宅宽带", education:"教育网", government:"政务网"
+  };
+
+  /* ---------- 出口 IP + 纯净度 ---------- */
+  function quickTest(){
+    setStatus("run", "正在检测出口 IP 和纯净度…");
+    var pV4 = getJSON(bust("https://api.ipify.org?format=json"), 9000)
+      .then(function(d){ return d.ip; }).catch(function(){ return null; });
+    var pV6 = getJSON(bust("https://api6.ipify.org?format=json"), 9000)
+      .then(function(d){ return d.ip; }).catch(function(){ return null; });
+    var pTrace = getText(bust("https://www.cloudflare.com/cdn-cgi/trace"), 9000)
+      .then(function(t){
+        var m = {};
+        t.split("\n").forEach(function(line){
+          var i = line.indexOf("=");
+          if (i > 0) m[line.slice(0, i)] = line.slice(i + 1);
+        });
+        return m;
+      }).catch(function(){ return {}; });
+
+    return Promise.all([pV4, pV6, pTrace]).then(function(res){
+      state.ipv4 = res[0]; state.ipv6 = res[1];
+      var trace = res[2];
+      state.colo = trace.colo || "";
+      state.ip = state.ipv4 || state.ipv6 || trace.ip || null;
+      if (!state.ip) throw new Error("拿不到出口 IP，检查 VPN 是否连上");
+      return getJSON("https://ipwho.is/" + encodeURIComponent(state.ip), 10000)
+        .catch(function(){ return null; })
+        .then(function(who){
+          renderExit(who, trace);
+          return purityTest(who);
+        });
+    }).then(function(){
+      renderLeaks();
+      setStatus("ok", "出口与纯净度检测完成 · " + new Date().toLocaleTimeString("zh-CN", {hour12:false}));
+    }).catch(function(e){
+      renderLeaks();
+      setStatus("err", "检测失败：" + e.message + "。确认 VPN 已连上、网络通畅后重试。");
+      $("exitIp").textContent = "检测失败";
+      $("signals").innerHTML = '<div class="sig"><span class="name">查询失败</span><span class="val">连不上检测接口，多半是节点不通或被墙，换个节点再测。</span><span class="pts na">—</span></div>';
+    });
+  }
+
+  function renderExit(who, trace){
+    var conn = (who && who.connection) || {};
+    state.type = (conn.type || "").toLowerCase();
+    state.isp = conn.isp || conn.org || "";
+    state.asn = conn.asn ? ("AS" + conn.asn + (conn.org ? " " + conn.org : "")) : "";
+    state.countryCode = (who && who.country_code) || trace.loc || "";
+    var parts = [];
+    if (who) {
+      if (who.country) parts.push(who.country);
+      if (who.region && who.region !== who.country) parts.push(who.region);
+      if (who.city && who.city !== who.region) parts.push(who.city);
+    }
+    state.loc = parts.join(" · ") || state.countryCode || "位置未知";
+    state.tz = (who && who.timezone && who.timezone.id) || "";
+
+    $("exitIp").textContent = state.ip;
+    $("exitLoc").textContent = state.loc;
+    $("ipTime").textContent = new Date().toLocaleTimeString("zh-CN", {hour12:false}) + " 测";
+    $("kvIsp").textContent = state.isp || "未知";
+    $("kvAsn").textContent = state.asn || "未知";
+    $("kvV4").textContent = state.ipv4 || "无（纯 IPv6 出口）";
+    $("kvV6").textContent = state.ipv6 || "无";
+    $("kvColo").textContent = state.colo ? (state.colo + " 机场代码") : "未知";
+    $("kvTz").textContent = state.tz || "未知";
+    $("scamLink").href = "https://scamalytics.com/ip/" + encodeURIComponent(state.ip);
+
+    var badges = [];
+    if (state.type) {
+      var cls = state.type === "hosting" ? "warn" : (state.type === "business" ? "" : "good");
+      badges.push('<span class="badge ' + cls + '">' + esc(TYPE_CN[state.type] || state.type) + "</span>");
+    }
+    if (trace.warp === "on") badges.push('<span class="badge">Cloudflare WARP</span>');
+    badges.push('<span class="badge">' + (state.ipv4 ? "IPv4 出口" : "IPv6 出口") + "</span>");
+    if (state.ipv4 && state.ipv6) badges.push('<span class="badge">双栈</span>');
+    $("exitBadges").innerHTML = badges.join("");
+  }
+
+  function purityTest(who){
+    var ip = state.ip;
+    var pBlack = getText("https://blackbox.ipinfo.app/lookup/" + encodeURIComponent(ip), 9000)
+      .then(function(t){ return t.trim().toUpperCase(); }).catch(function(){ return null; });
+    var pFree = getJSON("https://freeipapi.com/api/json/" + encodeURIComponent(ip), 9000)
+      .catch(function(){ return null; });
+    var pIs = getJSON("https://api.ipapi.is/?q=" + encodeURIComponent(ip), 9000)
+      .catch(function(){ return null; });
+
+    return Promise.all([pBlack, pFree, pIs]).then(function(res){
+      var black = res[0], free = res[1], isapi = res[2];
+      var score = 100, rows = [];
+
+      // 1) IP 类型
+      var typePts = {hosting:-30, business:-8, education:-5, government:-5, isp:0, residential:0};
+      if (state.type && typePts.hasOwnProperty(state.type)) {
+        var tp = typePts[state.type]; score += tp;
+        var typeDesc = {
+          hosting:"机房 / 托管（数据中心）— 机场节点大多是这类，网站风控更严",
+          business:"商业宽带 — 比机房好，次于家庭宽带",
+          isp:"运营商宽带 — 接近家庭宽带待遇",
+          residential:"住宅宽带 — 最像普通用户",
+          education:"教育网", government:"政务网"
+        }[state.type];
+        rows.push({name:"IP 类型", val:typeDesc + "（ipwho.is）", pts:tp});
+      } else {
+        rows.push({name:"IP 类型", val:"数据库未标注类型（ipwho.is）", pts:null});
+      }
+
+      // 2) IPinfo Blackbox
+      if (black === "Y") { score -= 25; rows.push({name:"代理 / VPN 标记", val:"已被 IPinfo 标记为代理 / VPN / 机房地址", pts:-25}); }
+      else if (black === "N") { rows.push({name:"代理 / VPN 标记", val:"未被 IPinfo 标记", pts:0}); }
+      else rows.push({name:"代理 / VPN 标记", val:"查询失败，不计分", pts:null});
+
+      // 3) FreeIPAPI isProxy
+      if (free && typeof free.isProxy === "boolean") {
+        if (free.isProxy) { score -= 20; rows.push({name:"公开代理库", val:"FreeIPAPI 判定为代理 IP", pts:-20}); }
+        else rows.push({name:"公开代理库", val:"FreeIPAPI 未判定为代理", pts:0});
+      } else rows.push({name:"公开代理库", val:"查询失败，不计分", pts:null});
+
+      // 4) 主机名特征
+      var host = (isapi && isapi.hostname) || "";
+      if (host) {
+        if (/(vpn|proxy|tor[-.]|exit[-.]|relay)/i.test(host)) {
+          score -= 10;
+          rows.push({name:"主机名", val:host + "（含 vpn/proxy 字样，一眼像代理）", pts:-10});
+        } else {
+          rows.push({name:"主机名", val:host, pts:0});
+        }
+      } else {
+        rows.push({name:"主机名", val:"无反向解析记录", pts:0});
+      }
+
+      // 5) 时区一致性（环境信号）
+      var browserTz = "";
+      try { browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch(e){}
+      if (state.tz && browserTz) {
+        if (state.tz === browserTz) rows.push({name:"时区一致性", val:"浏览器时区与 IP 时区一致（" + browserTz + "）", pts:0});
+        else { score -= 5; rows.push({name:"时区一致性", val:"浏览器 " + browserTz + " ≠ IP " + state.tz + "，风控容易识破挂了代理", pts:-5}); }
+      }
+
+      score = Math.max(0, Math.min(100, Math.round(score)));
+      state.purity = score;
+      state.verdict = score >= 85 ? "很纯净" : score >= 70 ? "较纯净" : score >= 50 ? "一般 · 机房常见" : score >= 30 ? "风险偏高" : "很脏，慎用";
+      var color = score >= 70 ? "var(--good)" : score >= 50 ? "var(--warn)" : "var(--bad)";
+
+      $("purityScore").textContent = score;
+      $("purityScore").style.color = color;
+      $("purityVerdict").textContent = state.verdict;
+      $("purityVerdict").style.color = color;
+      var arc = $("gaugeArc");
+      arc.style.stroke = color;
+      arc.style.strokeDashoffset = String(220 * (1 - score / 100));
+
+      $("signals").innerHTML = rows.map(function(r){
+        var pts = r.pts == null ? '<span class="pts na">—</span>'
+          : r.pts === 0 ? '<span class="pts zero">±0</span>'
+          : '<span class="pts neg">' + r.pts + "</span>";
+        return '<div class="sig"><span class="name">' + esc(r.name) + '</span><span class="val">' +
+               esc(r.val) + "</span>" + pts + "</div>";
+      }).join("");
+    });
+  }
+
+  /* ---------- 连通性 ---------- */
+  var SITES = [
+    {name:"Google", url:"https://www.google.com/generate_204"},
+    {name:"YouTube", url:"https://www.youtube.com/favicon.ico"},
+    {name:"X (Twitter)", url:"https://x.com/favicon.ico"},
+    {name:"GitHub", url:"https://github.com/favicon.ico"},
+    {name:"ChatGPT", url:"https://chatgpt.com/favicon.ico"},
+    {name:"Telegram", url:"https://telegram.org/favicon.ico"}
+  ];
+  function renderSitesInit(){
+    $("sites").innerHTML = SITES.map(function(s, i){
+      return '<div class="site" id="site' + i + '"><span class="sdot"></span><span class="sname">' +
+             esc(s.name) + '</span><span class="sms">…</span></div>';
+    }).join("");
+  }
+  function sitesTest(){
+    renderSitesInit();
+    return Promise.all(SITES.map(function(s, i){
+      var t0 = performance.now();
+      return fetchT(bust(s.url), {mode:"no-cors"}, 7000).then(function(){
+        var ms = Math.round(performance.now() - t0);
+        var el = $("site" + i);
+        el.className = "site " + (ms > 2500 ? "slow" : "ok");
+        el.querySelector(".sms").textContent = ms + " ms";
+      }).catch(function(){
+        var el = $("site" + i);
+        el.className = "site fail";
+        el.querySelector(".sms").textContent = "连不上";
+      });
+    }));
+  }
+
+  /* ---------- 泄漏 ---------- */
+  function renderLeaks(){
+    if (!state.ip) {
+      $("leakV6").textContent = "出口检测失败，无法判定。";
+      $("leakTz").textContent = "出口检测失败，无法判定。";
+      return;
+    }
+    if (state.ipv4 && state.ipv6) {
+      $("leakV6").innerHTML = '<span class="warn">注意</span>：IPv4 和 IPv6 都有出口（双栈）。如果 VPN 只代理了 IPv4，IPv6 可能绕过 VPN 直连——对比上面两个地址的归属地，不一致就是泄漏。';
+    } else if (state.ipv6 && !state.ipv4) {
+      $("leakV6").innerHTML = "当前只有 IPv6 出口，流量走 IPv6。";
+    } else {
+      $("leakV6").innerHTML = '<span class="ok">正常</span>：没有 IPv6 出口，不存在 IPv6 绕过 VPN 的问题。';
+    }
+    var browserTz = "";
+    try { browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch(e){}
+    if (state.tz && browserTz) {
+      $("leakTz").innerHTML = state.tz === browserTz
+        ? '<span class="ok">一致</span>：浏览器时区与 IP 时区都是 ' + esc(browserTz) + "。"
+        : '<span class="warn">不一致</span>：浏览器时区 ' + esc(browserTz) + "，IP 时区 " + esc(state.tz) +
+          "。网站能看出你不在 IP 所在地；介意的话把手机时区改成节点所在地，或用能改时区的浏览器。";
+    } else {
+      $("leakTz").textContent = "无法判定。";
+    }
+  }
+  function rtcTest(){
+    var el = $("leakRtc");
+    if (typeof RTCPeerConnection === "undefined") {
+      el.textContent = "此浏览器不支持 WebRTC 检测。";
+      return Promise.resolve();
+    }
+    return new Promise(function(resolve){
+      var found = {}, done = false;
+      var pc;
+      try {
+        pc = new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+      } catch(e){ el.textContent = "WebRTC 初始化失败，无法检测。"; resolve(); return; }
+      pc.createDataChannel("t");
+      pc.onicecandidate = function(ev){
+        if (!ev.candidate) { finish(); return; }
+        var parts = ev.candidate.candidate.split(" ");
+        var ip = parts[4], type = parts[7];
+        if (ip && type) found[type + "|" + ip] = true;
+      };
+      pc.createOffer().then(function(o){ return pc.setLocalDescription(o); }).catch(function(){ finish(); });
+      setTimeout(finish, 3500);
+      function finish(){
+        if (done) return; done = true;
+        try { pc.close(); } catch(e){}
+        var srflx = [], host = [];
+        Object.keys(found).forEach(function(k){
+          var p = k.split("|");
+          if (p[0] === "srflx") srflx.push(p[1]);
+          else if (p[0] === "host") host.push(p[1]);
+        });
+        var realHost = host.filter(function(ip){ return ip.indexOf(".local") < 0; });
+        var html = "";
+        if (srflx.length) {
+          var leak = srflx.filter(function(ip){ return ip !== state.ipv4 && ip !== state.ipv6 && ip !== state.ip; });
+          if (leak.length) {
+            html += '<span class="bad">疑似泄漏</span>：WebRTC 暴露了另一个公网地址 ' +
+                    esc(leak.join("、")) + "，与出口 IP 不一致，可能是真实 IP。";
+          } else {
+            html += '<span class="ok">正常</span>：WebRTC 看到的公网地址与出口 IP 一致（' + esc(srflx.join("、")) + "）。";
+          }
+        } else {
+          html += "未收集到 WebRTC 公网候选地址（可能被浏览器或 VPN 拦截，通常是好事）。";
+        }
+        if (realHost.length) html += " 本地局域网地址：" + esc(realHost.join("、")) + "。";
+        else if (host.length) html += " 本地地址已被浏览器用 mDNS 掩盖。";
+        el.innerHTML = html;
+        resolve();
+      }
+    });
+  }
+
+  /* ---------- 网速 ---------- */
+  function setSpeedPhase(text, pct){
+    $("speedPhase").textContent = text;
+    if (pct != null) $("speedBar").style.width = Math.max(0, Math.min(100, pct)) + "%";
+  }
+  function latencyTest(){
+    var times = [];
+    var chain = Promise.resolve();
+    var N = 8;
+    for (var i = 0; i < N; i++) {
+      (function(idx){
+        chain = chain.then(function(){
+          var t0 = performance.now();
+          return fetchT(bust("https://speed.cloudflare.com/__down?bytes=0"), {}, 8000)
+            .then(function(r){ return r.text(); })
+            .then(function(){ times.push(performance.now() - t0); })
+            .catch(function(){})
+            .then(function(){ setSpeedPhase("测延迟中… " + (idx + 1) + "/" + N, (idx + 1) / N * 15); });
+        });
+      })(i);
+    }
+    return chain.then(function(){
+      if (!times.length) throw new Error("连不上测速点");
+      var sorted = times.slice().sort(function(a,b){ return a - b; });
+      var median = sorted[Math.floor(sorted.length / 2)];
+      var diffs = [];
+      for (var j = 1; j < times.length; j++) diffs.push(Math.abs(times[j] - times[j-1]));
+      var jitter = diffs.length ? diffs.reduce(function(a,b){ return a+b; }, 0) / diffs.length : 0;
+      state.ping = median; state.jitter = jitter;
+      $("spPing").textContent = fmt(median, 0);
+      $("spJitter").textContent = fmt(jitter, 0);
+    });
+  }
+  function downloadChunk(bytes, onProgress){
+    var t0 = performance.now(), received = 0;
+    return fetchT("https://speed.cloudflare.com/__down?bytes=" + bytes + "&_=" + Date.now(), {}, 60000)
+      .then(function(r){
+        if (!r.ok || !r.body || !r.body.getReader) {
+          return r.arrayBuffer().then(function(buf){
+            return {bytes: buf.byteLength, ms: performance.now() - t0};
+          });
+        }
+        var reader = r.body.getReader();
+        function pump(){
+          return reader.read().then(function(res){
+            if (res.done) return {bytes: received, ms: performance.now() - t0};
+            received += res.value.byteLength;
+            if (onProgress) onProgress(received, performance.now() - t0);
+            return pump();
+          });
+        }
+        return pump();
+      });
+  }
+  function downloadTest(){
+    setSpeedPhase("测下载中…", 20);
+    // 预热 1MB 不计分，然后按速度放大块
+    return downloadChunk(1000000).then(function(){
+      var sizes = [5000000, 10000000, 25000000];
+      var totalBytes = 0, totalMs = 0, idx = 0;
+      function next(){
+        if (idx >= sizes.length || totalMs > 9000) return Promise.resolve();
+        var size = sizes[idx++];
+        return downloadChunk(size, function(rec, ms){
+          var live = (totalBytes + rec) * 8 / ((totalMs + ms) / 1000) / 1e6;
+          $("spDown").textContent = fmt(live);
+          setSpeedPhase("测下载中… 当前约 " + fmt(live) + " Mbps", 20 + Math.min(40, (totalMs + ms) / 9000 * 40));
+        }).then(function(r){
+          totalBytes += r.bytes; totalMs += r.ms;
+          // 慢网没必要下大块
+          var mbps = totalBytes * 8 / (totalMs / 1000) / 1e6;
+          if (mbps < 8 && totalMs > 5000) return;
+          return next();
+        });
+      }
+      return next().then(function(){
+        if (!totalBytes) throw new Error("下载测速失败");
+        state.down = totalBytes * 8 / (totalMs / 1000) / 1e6;
+        $("spDown").textContent = fmt(state.down);
+      });
+    });
+  }
+  function uploadTest(){
+    setSpeedPhase("测上传中…", 65);
+    var sizes = [500000, 2000000, 5000000];
+    var totalBytes = 0, totalMs = 0, idx = 0;
+    function next(){
+      if (idx >= sizes.length || totalMs > 9000) return Promise.resolve();
+      var size = sizes[idx++];
+      var payload = new Blob([new Uint8Array(size)], {type:"text/plain"});
+      var t0 = performance.now();
+      return fetchT("https://speed.cloudflare.com/__up?_=" + Date.now(),
+                    {method:"POST", body:payload}, 60000)
+        .then(function(r){ return r.text(); })
+        .then(function(){
+          totalBytes += size; totalMs += performance.now() - t0;
+          var mbps = totalBytes * 8 / (totalMs / 1000) / 1e6;
+          $("spUp").textContent = fmt(mbps);
+          setSpeedPhase("测上传中… 当前约 " + fmt(mbps) + " Mbps", 65 + Math.min(33, totalMs / 9000 * 33));
+          if (mbps < 5 && totalMs > 5000) return;
+          return next();
+        });
+    }
+    return next().then(function(){
+      if (!totalBytes) throw new Error("上传测速失败");
+      state.up = totalBytes * 8 / (totalMs / 1000) / 1e6;
+      $("spUp").textContent = fmt(state.up);
+      setSpeedPhase("测速完成。延迟 " + fmt(state.ping,0) + " ms · 下载 " + fmt(state.down) +
+                    " Mbps · 上传 " + fmt(state.up) + " Mbps", 100);
+    });
+  }
+  function speedTest(){
+    state.ping = state.jitter = state.down = state.up = null;
+    ["spPing","spJitter","spDown","spUp"].forEach(function(id){ $(id).textContent = "--"; });
+    setSpeedPhase("准备测速…", 2);
+    return latencyTest().then(downloadTest).then(uploadTest)
+      .catch(function(e){
+        setSpeedPhase("测速中断：" + e.message + "。节点可能不通或限速，换个节点重试。", 0);
+        throw e;
+      });
+  }
+
+  /* ---------- 对比记录 ---------- */
+  function addRecord(auto){
+    if (!state.ip) { toast("先测出出口 IP 再记录"); return; }
+    state.records.push({
+      time: new Date(),
+      ip: state.ip, loc: state.loc, type: TYPE_CN[state.type] || state.type || "未知类型",
+      purity: state.purity, verdict: state.verdict,
+      ping: state.ping, down: state.down, up: state.up
+    });
+    renderRecords();
+    if (!auto) toast("已加入对比记录");
+  }
+  function renderRecords(){
+    if (!state.records.length) {
+      $("history").innerHTML = '<p class="empty">还没有记录。先跑一次全面测试。</p>';
+      return;
+    }
+    $("history").innerHTML = state.records.map(function(r, i){
+      var t = r.time.toLocaleTimeString("zh-CN", {hour12:false});
+      var speed = r.down == null ? "未测速"
+        : "延迟 " + fmt(r.ping,0) + " ms · ↓" + fmt(r.down) + " Mbps · ↑" + fmt(r.up) + " Mbps";
+      return '<div class="rec"><div class="r1"><b>#' + (i+1) + " " + esc(r.loc) + "</b><span>" + t +
+             "</span><span>" + esc(r.type) + "</span></div>" +
+             '<div class="r2 mono">' + esc(r.ip) + "</div>" +
+             '<div class="r2">纯净度 ' + (r.purity == null ? "--" : r.purity + "（" + esc(r.verdict) + "）") +
+             " · " + speed + "</div></div>";
+    }).join("");
+  }
+  function copyText(text, okMsg){
+    function fallback(){
+      var ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); toast(okMsg); }
+      catch(e){ toast("复制失败，长按手动复制"); }
+      document.body.removeChild(ta);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function(){ toast(okMsg); }, fallback);
+    } else fallback();
+  }
+
+  /* ---------- 流程 ---------- */
+  function setRunning(on){
+    state.running = on;
+    ["btnFull","btnQuick","btnSpeed"].forEach(function(id){ $(id).disabled = on; });
+  }
+  function runQuick(){
+    if (state.running) return Promise.resolve();
+    setRunning(true);
+    return Promise.all([quickTest(), sitesTest(), rtcTest()])
+      .then(function(){ setRunning(false); }, function(){ setRunning(false); });
+  }
+  function runSpeedOnly(){
+    if (state.running) return;
+    setRunning(true);
+    setStatus("run", "正在测速…");
+    speedTest().then(function(){
+      setStatus("ok", "测速完成 · " + new Date().toLocaleTimeString("zh-CN", {hour12:false}));
+      setRunning(false);
+    }, function(){
+      setStatus("err", "测速失败，换个节点重试。");
+      setRunning(false);
+    });
+  }
+  function runFull(){
+    if (state.running) return;
+    setRunning(true);
+    Promise.all([quickTest(), sitesTest(), rtcTest()])
+      .then(function(){ return speedTest(); })
+      .then(function(){
+        addRecord(true);
+        setStatus("ok", "全面测试完成，已记入对比 · " + new Date().toLocaleTimeString("zh-CN", {hour12:false}));
+        toast("全面测试完成，已记入对比记录");
+        setRunning(false);
+      }, function(){
+        setStatus("err", "测试未完成，看上面哪一步失败，换节点重试。");
+        setRunning(false);
+      });
+  }
+
+  $("btnFull").addEventListener("click", runFull);
+  $("btnQuick").addEventListener("click", runQuick);
+  $("btnSpeed").addEventListener("click", runSpeedOnly);
+  $("btnCopyIp").addEventListener("click", function(){
+    if (state.ip) copyText(state.ip, "出口 IP 已复制");
+    else toast("还没测出出口 IP");
+  });
+  $("btnAddRec").addEventListener("click", function(){ addRecord(false); });
+  $("btnClearRec").addEventListener("click", function(){
+    state.records = []; renderRecords(); toast("对比记录已清空");
+  });
+  $("btnCopyReport").addEventListener("click", function(){
+    if (!state.records.length) { toast("还没有对比记录"); return; }
+    var lines = ["VPN 节点对比（" + new Date().toLocaleString("zh-CN", {hour12:false}) + "）"];
+    state.records.forEach(function(r, i){
+      lines.push("#" + (i+1) + " " + r.loc + " | " + r.ip + " | " + r.type +
+        " | 纯净度 " + (r.purity == null ? "--" : r.purity) +
+        " | 延迟 " + (r.ping == null ? "--" : fmt(r.ping,0) + "ms") +
+        " | 下载 " + (r.down == null ? "--" : fmt(r.down) + "Mbps") +
+        " | 上传 " + (r.up == null ? "--" : fmt(r.up) + "Mbps"));
+    });
+    copyText(lines.join("\n"), "对比报告已复制");
+  });
+
+  renderSitesInit();
+  runQuick();
+})();
+</script>
+</body>
+</html>

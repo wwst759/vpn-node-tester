@@ -1,0 +1,20 @@
+# VPN 节点测试 / VPN Node Tester
+
+挂上 VPN 后打开页面，测试当前代理节点的出口 IP、所在地、运营商、机房/家宽类型、IP 纯净度、延迟与网速，以及常用网站连通性和 WebRTC/IPv6/时区泄漏。
+
+Open the page while your VPN is on to test the current node's exit IP, location, ISP, hosting/residential type, IP purity score, latency and speed, plus reachability of common sites and WebRTC/IPv6/timezone leaks.
+
+## 使用 / Usage
+
+直接用浏览器打开 `index.html` 即可，无需构建、无需后端。所有检测都在浏览器里走当前连接实测，测速约耗 20–60MB 流量。
+
+Just open `index.html` in a browser. No build step, no backend. All checks run in the browser over your current connection; the speed test uses roughly 20–60MB of data.
+
+## 说明 / Notes
+
+- 纯净度分由多个公开 IP 数据库交叉估算，仅供参考。
+- Purity score is an estimate cross-checked from several public IP databases, for reference only.
+
+## License
+
+MIT
