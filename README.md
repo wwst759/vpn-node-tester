@@ -15,6 +15,12 @@ Just open `index.html` in a browser. No build step, no backend. All checks run i
 - 纯净度分由多个公开 IP 数据库交叉估算，仅供参考。
 - Purity score is an estimate cross-checked from several public IP databases, for reference only.
 
+## 帮忙测试 / Help test
+
+欢迎挂不同地区的 VPN 节点帮忙测试：页面卡不卡、检测准不准、哪些接口失败。请把节点地区、浏览器、延迟/网速结果和遇到的问题发到 Issues，我们会根据反馈持续优化。注意不要贴出你的真实 IP 和账号信息。
+
+Help wanted: test with VPN nodes in different regions — is the page laggy, are results accurate, which checks fail? Please share node region, browser, latency/speed results and issues via Issues. Do not post your real IP or account details.
+
 ## License
 
 MIT
