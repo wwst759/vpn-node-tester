@@ -1,5 +1,7 @@
 # VPN 节点测试 / VPN Node Tester
 
+**在线测试 / Live demo: https://6699wuo.yzz.me/**
+
 挂上 VPN 后打开页面，测试当前代理节点的出口 IP、所在地、运营商、机房/家宽类型、IP 纯净度、延迟与网速，以及常用网站连通性和 WebRTC/IPv6/时区泄漏。
 
 Open the page while your VPN is on to test the current node's exit IP, location, ISP, hosting/residential type, IP purity score, latency and speed, plus reachability of common sites and WebRTC/IPv6/timezone leaks.
