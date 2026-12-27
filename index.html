@@ -4,14 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#eef1f5" />
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a1018" />
 <meta name="description" id="metaDesc" content="挂上 VPN 后一键测试出口 IP、代理标记、节点所在地、IP 纯净度、延迟与网速。" />
 <link rel="icon" href="data:," />
-<!-- 提速：提前与检测接口建连（DNS+TCP+TLS），点开链接首屏检测少等几轮握手 -->
+<!-- 提速：只与首屏关键接口提前建连（DNS+TCP+TLS）；预连接太多会互相抢带宽，
+     IPv6 与测速点不是首屏必需，降为 DNS 预解析，点测速时延迟取中位数不受握手影响 -->
 <link rel="preconnect" href="https://api.ipify.org" crossorigin />
-<link rel="preconnect" href="https://api6.ipify.org" crossorigin />
 <link rel="preconnect" href="https://www.cloudflare.com" crossorigin />
 <link rel="preconnect" href="https://ipwho.is" crossorigin />
-<link rel="preconnect" href="https://speed.cloudflare.com" crossorigin />
+<link rel="dns-prefetch" href="https://api6.ipify.org" />
+<link rel="dns-prefetch" href="https://speed.cloudflare.com" />
 <link rel="dns-prefetch" href="https://blackbox.ipinfo.app" />
 <link rel="dns-prefetch" href="https://freeipapi.com" />
 <link rel="dns-prefetch" href="https://api.ipapi.is" />
@@ -37,7 +40,8 @@
     }
   }
   *{box-sizing:border-box}
-  html{-webkit-text-size-adjust:100%}
+  html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
   body{
     margin:0;background:var(--bg);color:var(--ink);
     font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
@@ -101,9 +105,16 @@
   .btn-sub{flex:1 1 130px;background:var(--chip);color:var(--ink);font-size:15px;font-weight:600;border:1px solid var(--line)}
   .hero .note{color:var(--sub);font-size:12.5px;margin:12px 2px 0;line-height:1.5}
 
-  /* 首屏以下卡片延迟渲染，进链接先把仪表盘和结果区画出来，滚动更顺 */
-  section.card{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);padding:18px;margin-top:14px;
-    content-visibility:auto;contain-intrinsic-size:auto 320px}
+  section.card{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);padding:18px;margin-top:14px}
+  /* 只有首屏以下的卡片延迟渲染；结果/评价紧挨首屏，延迟渲染反而会让滚动时高度跳动。
+     intrinsic-size 给接近真实高度的占位，auto 让浏览器记住渲染过的真实高度 */
+  #secIp,#secPurity,#secSpeed,#secSites,#secLeak,#secHistory{content-visibility:auto}
+  #secIp{contain-intrinsic-size:auto 430px}
+  #secPurity{contain-intrinsic-size:auto 460px}
+  #secSpeed{contain-intrinsic-size:auto 330px}
+  #secSites{contain-intrinsic-size:auto 280px}
+  #secLeak{contain-intrinsic-size:auto 320px}
+  #secHistory{contain-intrinsic-size:auto 300px}
   section.card h2{margin:0 0 2px;font-size:17px;display:flex;align-items:center;gap:8px}
   section.card h2 .tag{margin-left:auto;font-size:12px;font-weight:600;color:var(--sub);text-align:right}
   section.card .desc{color:var(--sub);font-size:13px;margin:0 0 14px;line-height:1.55}
@@ -156,7 +167,7 @@
   .bar{height:8px;border-radius:99px;background:var(--chip);overflow:hidden;margin-top:14px}
   /* 进度条走 scaleX 合成动画，不再改 width 触发布局 */
   .bar i{display:block;height:100%;width:100%;background:var(--accent);border-radius:99px;
-    transform:scaleX(0);transform-origin:left center;will-change:transform;transition:transform .25s ease}
+    transform:scaleX(0);transform-origin:left center;transition:transform .25s ease}
   .speed-phase{color:var(--sub);font-size:13px;margin-top:8px;min-height:18px}
 
   /* 连通性 */
@@ -274,8 +285,9 @@
       <path d="M98.3 301.7 A158 158 0 1 1 321.7 301.7" fill="none" stroke="#24365c" stroke-width="36"/>
       <path id="dialProg" d="M98.3 301.7 A158 158 0 1 1 321.7 301.7" fill="none" stroke="#2ea8ff"
             stroke-width="36" stroke-dasharray="744.5" stroke-dashoffset="744.5"/>
-      <g id="dialTicks" stroke="#5b7bab" stroke-width="2"></g>
-      <g id="dialLabels" fill="#c7d5e8" font-size="19" font-weight="600" text-anchor="middle"></g>
+      <!-- 刻度与数字直接写在 HTML 里，首屏第一帧就是完整仪表盘，不等脚本解析完再补画 -->
+      <g stroke="#5b7bab" stroke-width="2"><line x1="120.9" y1="279.1" x2="112.4" y2="287.6"/><line x1="90.2" y1="228.9" x2="78.8" y2="232.6"/><line x1="85.6" y1="170.3" x2="73.7" y2="168.4"/><line x1="108.1" y1="115.9" x2="98.4" y2="108.9"/><line x1="152.8" y1="77.7" x2="147.3" y2="67.0"/><line x1="210.0" y1="64.0" x2="210.0" y2="52.0"/><line x1="267.2" y1="77.7" x2="272.7" y2="67.0"/><line x1="311.9" y1="115.9" x2="321.6" y2="108.9"/><line x1="334.4" y1="170.3" x2="346.3" y2="168.4"/><line x1="329.8" y1="228.9" x2="341.2" y2="232.6"/><line x1="299.1" y1="279.1" x2="307.6" y2="287.6"/></g>
+      <g fill="#c7d5e8" font-size="19" font-weight="600" text-anchor="middle"><text x="135.0" y="272.0">0</text><text x="109.2" y="229.8">5</text><text x="105.3" y="180.4">10</text><text x="124.2" y="134.7">20</text><text x="161.9" y="102.6">50</text><text x="210.0" y="91.0">100</text><text x="258.1" y="102.6">200</text><text x="295.8" y="134.7">500</text><text x="314.7" y="180.4">1G</text><text x="310.8" y="229.8">2G</text><text x="285.0" y="272.0">5G</text></g>
       <g id="dialNeedle">
         <defs>
           <linearGradient id="needleGrad" x1="0" y1="1" x2="0" y2="0">
@@ -1446,6 +1458,7 @@
     colo:"", tz:"", warp:false, proxyCode:"", proxySrc:{black:null, free:null},
     purity:null, ping:null, jitter:null, down:null, up:null,
     running:false, records:[], quickState:"idle", who:null, trace:{},
+    whoPending:false, v6Known:true, quickAll:null, speedRunning:false,
     signalRows:null, rtcData:null, exitTime:null, resultTime:null,
     status:{kind:"", key:"statusInit", vars:null},
     dialPhase:{key:"ready", vars:null},
@@ -1461,28 +1474,32 @@
     $("statusDot").className = "dot" + (kind ? " " + kind : "");
     $("statusText").textContent = t(key, vars);
   }
-  function fetchT(url, opts, timeoutMs){
+  /* consume 可选：传入时超时覆盖到响应体读完为止（只等响应头的话，
+     服务器发一半卡住会让整项检测无限挂起）；不传则响应头到即算完成 */
+  function fetchT(url, opts, timeoutMs, consume){
     opts = opts || {}; timeoutMs = timeoutMs || 10000;
     var ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
     if (ctl) opts.signal = ctl.signal;
     opts.cache = "no-store";
     var timer = ctl ? setTimeout(function(){ ctl.abort(); }, timeoutMs) : null;
+    function clear(){ if (timer) { clearTimeout(timer); timer = null; } }
     return fetch(url, opts).then(function(r){
-      if (timer) clearTimeout(timer);
-      return r;
+      if (!consume) { clear(); return r; }
+      return Promise.resolve().then(function(){ return consume(r); })
+        .then(function(v){ clear(); return v; }, function(e){ clear(); throw e; });
     }, function(e){
-      if (timer) clearTimeout(timer);
+      clear();
       throw e;
     });
   }
-  function getJSON(url, timeoutMs){
-    return fetchT(url, {priority:"high"}, timeoutMs).then(function(r){
+  function getJSON(url, timeoutMs, priority){
+    return fetchT(url, {priority:priority || "high"}, timeoutMs, function(r){
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
     });
   }
-  function getText(url, timeoutMs){
-    return fetchT(url, {priority:"high"}, timeoutMs).then(function(r){
+  function getText(url, timeoutMs, priority){
+    return fetchT(url, {priority:priority || "high"}, timeoutMs, function(r){
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.text();
     });
@@ -1509,8 +1526,7 @@
 
   /* ---------- 仪表盘指针（rAF + transform，节流更新文字） ---------- */
   var DIAL_MARKS = [0,5,10,20,50,100,200,500,1000,2000,5000];
-  var DIAL_LABELS = ["0","5","10","20","50","100","200","500","1G","2G","5G"];
-  var dial = { frac:0, target:0, raf:null, live:false, shown:"" };
+  var dial = { frac:0, target:0, raf:null, live:false, shown:"", off:-1 };
   var dialReduce = false;
   try { dialReduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch(e){}
   var needleEl = null, progEl = null, dialValueEl = null, dialPhaseEl = null;
@@ -1537,7 +1553,9 @@
   }
   function dialDraw(){
     needleEl.style.transform = "rotate(" + (-135 + 270 * dial.frac).toFixed(2) + "deg)";
-    progEl.setAttribute("stroke-dashoffset", (744.5 * (1 - dial.frac)).toFixed(1));
+    /* 弧线进度改属性会触发重绘，取整且没变就不写；指针 transform 走合成层，每帧写没问题 */
+    var off = Math.round(744.5 * (1 - dial.frac));
+    if (off !== dial.off) { dial.off = off; progEl.setAttribute("stroke-dashoffset", off); }
     if (dial.live) {
       var s = fmt(dialValueOf(dial.frac));
       if (s !== dial.shown) { dial.shown = s; dialValueEl.textContent = s; }
@@ -1545,11 +1563,15 @@
   }
   function dialAnimate(){
     if (dial.raf) return;
-    var step = function(){
+    var last = 0;
+    var step = function(now){
       dial.raf = null;
       var diff = dial.target - dial.frac;
       if (Math.abs(diff) < 0.0008) { dial.frac = dial.target; dialDraw(); return; }
-      dial.frac += diff * 0.16;
+      /* 按真实时间阻尼：60Hz 和 120Hz 屏幕上指针摆动速度一致，不再高刷屏快一倍 */
+      var dt = last ? Math.min(64, now - last) : 16.7;
+      last = now;
+      dial.frac += diff * (1 - Math.exp(-dt / 95));
       dialDraw();
       dial.raf = requestAnimationFrame(step);
     };
@@ -1558,7 +1580,8 @@
   function setGauge(value, phaseKey, phaseVars){
     if (phaseKey) {
       state.dialPhase = {key:phaseKey, vars:phaseVars || null};
-      dialPhaseEl.textContent = t(phaseKey, phaseVars);
+      var txt = t(phaseKey, phaseVars);
+      if (dialPhaseEl.textContent !== txt) dialPhaseEl.textContent = txt;
     }
     dial.live = value != null;
     if (!dial.live && dial.shown !== "--") { dial.shown = "--"; dialValueEl.textContent = "--"; }
@@ -1567,19 +1590,9 @@
     else dialAnimate();
   }
   function buildDial(){
+    /* 刻度已静态写在 HTML 里，这里只拿元素引用 */
     needleEl = $("dialNeedle"); progEl = $("dialProg");
     dialValueEl = $("dialValue"); dialPhaseEl = $("dialPhase");
-    var cx = 210, cy = 190, ticks = "", labels = "";
-    for (var i = 0; i < DIAL_MARKS.length; i++) {
-      var ang = (135 + 27 * i) * Math.PI / 180;
-      var cos = Math.cos(ang), sin = Math.sin(ang);
-      ticks += '<line x1="' + (cx + 126 * cos).toFixed(1) + '" y1="' + (cy + 126 * sin).toFixed(1) +
-               '" x2="' + (cx + 138 * cos).toFixed(1) + '" y2="' + (cy + 138 * sin).toFixed(1) + '"/>';
-      labels += '<text x="' + (cx + 106 * cos).toFixed(1) + '" y="' + (cy + 106 * sin + 7).toFixed(1) +
-                '">' + DIAL_LABELS[i] + "</text>";
-    }
-    $("dialTicks").innerHTML = ticks;
-    $("dialLabels").innerHTML = labels;
     dialDraw();
   }
 
@@ -1597,17 +1610,26 @@
     });
   }
 
-  function quickTest(){
+  /* 分阶段出结果，谁先回来谁先显示，不等最慢的那个：
+     ① 出口 IP 一到就显示 ② 位置/运营商到了补上 ③ IPv6/接入点到了再更新
+     ④ 代理标记哪家先回先更新，纯净度最后汇总。
+     返回的 Promise 在 ② 完成时 resolve（全面测试据此立刻开始测速，
+     不必等纯净度三家库查完）；全部完成看 state.quickAll。
+     announce=false 时不写状态栏（全面测试自己管状态，避免盖掉「正在测速」）。 */
+  function quickTest(announce){
     state.quickState = "running";
     setStatus("run", "statusQuick");
     if (state.down == null) setGauge(null, "phaseIp");
     state.proxyCode = ""; state.proxySrc = {black:null, free:null};
     state.signalRows = null; state.purity = null;
-    renderResult(); renderPurity(); renderLeaks();
+    state.ip = null; state.ipv4 = null; state.ipv6 = null;
+    state.who = null; state.trace = {}; state.colo = "";
+    state.whoPending = true; state.v6Known = false;
+    renderResult(); renderExit(); renderPurity(); renderLeaks();
 
     var pV4 = getJSON(bust("https://api.ipify.org?format=json"), 7000)
       .then(function(d){ return d.ip; }).catch(function(){ return null; });
-    var pV6 = getJSON(bust("https://api6.ipify.org?format=json"), 7000)
+    var pV6 = getJSON(bust("https://api6.ipify.org?format=json"), 7000, "low")
       .then(function(d){ return d.ip; }).catch(function(){ return null; });
     var pTrace = getText(bust("https://www.cloudflare.com/cdn-cgi/trace"), 7000)
       .then(function(txt){
@@ -1619,45 +1641,83 @@
         return m;
       }).catch(function(){ return {}; });
 
-    /* 关键提速：不等最慢的那个 IP 接口。v4 / Cloudflare 谁先报出出口 IP，
-       位置、代理库、主机名四路查询立刻并行发出，不再串行排队。 */
+    /* v4 / Cloudflare 谁先报出出口 IP，位置、代理库、主机名四路查询立刻并行发出。
+       代理库是低优先级，不跟出口/位置抢带宽。 */
     var pFirst = firstIp(pV4, pTrace, pV6);
     var pWho = pFirst.then(function(ip){
       return ip ? getJSON("https://ipwho.is/" + encodeURIComponent(ip), 8000).catch(function(){ return null; }) : null;
     });
     var pBlack = pFirst.then(function(ip){
-      return ip ? getText("https://blackbox.ipinfo.app/lookup/" + encodeURIComponent(ip), 8000)
+      return ip ? getText("https://blackbox.ipinfo.app/lookup/" + encodeURIComponent(ip), 8000, "low")
         .then(function(txt){ return txt.trim().toUpperCase(); }).catch(function(){ return null; }) : null;
     });
     var pFree = pFirst.then(function(ip){
-      return ip ? getJSON("https://freeipapi.com/api/json/" + encodeURIComponent(ip), 8000).catch(function(){ return null; }) : null;
+      return ip ? getJSON("https://freeipapi.com/api/json/" + encodeURIComponent(ip), 8000, "low").catch(function(){ return null; }) : null;
     });
     var pIs = pFirst.then(function(ip){
-      return ip ? getJSON("https://api.ipapi.is/?q=" + encodeURIComponent(ip), 8000).catch(function(){ return null; }) : null;
+      return ip ? getJSON("https://api.ipapi.is/?q=" + encodeURIComponent(ip), 8000, "low").catch(function(){ return null; }) : null;
     });
 
-    return Promise.all([pV4, pV6, pTrace, pWho]).then(function(res){
-      state.ipv4 = res[0]; state.ipv6 = res[1]; state.trace = res[2] || {}; state.who = res[3];
+    /* ① IP 先上屏（位置先显示检测中） */
+    pFirst.then(function(ip){
+      if (!ip || state.ip) return;
+      state.ip = ip;
+      if (ip.indexOf(":") >= 0) state.ipv6 = ip; else state.ipv4 = ip;
+      renderExit(); renderLeaks();
+    });
+    /* ④ 代理标记渐进更新：哪家先判定已标记，立刻显示，不等另一家 */
+    pBlack.then(function(black){
+      if (state.purity != null) return;
+      state.proxySrc.black = black;
+      if (black === "Y") { state.proxyCode = "flagged"; renderResult(); }
+      else if (black === "N" && !state.proxyCode) { state.proxyCode = "partial"; renderResult(); }
+    });
+    pFree.then(function(free){
+      if (state.purity != null) return;
+      var fp = (free && typeof free.isProxy === "boolean") ? free.isProxy : null;
+      state.proxySrc.free = fp;
+      if (fp === true) { state.proxyCode = "flagged"; renderResult(); }
+      else if (fp === false && !state.proxyCode) { state.proxyCode = "partial"; renderResult(); }
+    });
+    /* ③ IPv6 / 接入点 / WARP 后到再补，不拖住出口显示
+       （无 IPv6 路由时 api6 可能要等满超时，以前整页出口都得陪等） */
+    Promise.all([pV4, pV6, pTrace]).then(function(res){
+      if (state.quickState === "failed") return;
+      state.ipv4 = res[0]; state.ipv6 = res[1]; state.trace = res[2] || {};
       state.colo = state.trace.colo || "";
-      state.ip = state.ipv4 || state.ipv6 || state.trace.ip || null;
-      if (!state.ip) { var e = new Error(t("errNoIp")); e.i18nKey = "errNoIp"; throw e; }
+      state.v6Known = true;
+      var finalIp = state.ipv4 || state.ipv6 || state.trace.ip || null;
+      if (finalIp) state.ip = finalIp;
+      if (state.ip) { renderExit(); renderLeaks(); renderEval(); }
+    });
+
+    var core = Promise.all([pFirst, pWho]).then(function(res){
+      if (!res[0]) { var e = new Error(t("errNoIp")); e.i18nKey = "errNoIp"; throw e; }
+      state.who = res[1]; state.whoPending = false;
       state.quickState = "done";
       state.exitTime = new Date(); state.resultTime = new Date();
-      renderExit();
+      renderExit(); renderLeaks(); renderEval();
+    });
+
+    state.quickAll = core.then(function(){
       return Promise.all([pBlack, pFree, pIs]).then(function(r2){
         computePurity(r2[0], r2[1], r2[2]);
         state.resultTime = new Date();
         renderResult(); renderPurity(); renderLeaks(); renderEval();
       });
     }).then(function(){
-      if (state.down == null) setGauge(null, "ready");
-      setStatus("ok", "statusQuickDone", {time:timeStr()});
+      /* 纯净度在测速途中查完时别把表盘阶段打回「准备就绪」 */
+      if (state.down == null && !state.speedRunning) setGauge(null, "ready");
+      if (announce !== false) setStatus("ok", "statusQuickDone", {time:timeStr()});
     }).catch(function(e){
       state.ip = null; state.quickState = "failed";
+      state.whoPending = false; state.v6Known = true;
       if (state.down == null) setGauge(null, "phaseIpFail");
       renderResult(); renderExit(); renderPurity(); renderLeaks(); renderEval();
       setStatus("err", "statusFail", {msg:e.message, msgKey:e.i18nKey || null});
     });
+    /* core 失败时 quickAll 的 catch 已处理界面，这里吞掉避免未处理拒绝 */
+    return core.catch(function(){});
   }
 
   function renderExit(){
@@ -1685,14 +1745,16 @@
     state.warp = trace.warp === "on";
 
     $("exitIp").textContent = state.ip;
-    $("exitLoc").textContent = state.loc || t("locUnknown");
+    /* 分阶段到达：还没查到的先显示「检测中」，不闪一排「未知」 */
+    $("exitLoc").textContent = state.loc || (state.whoPending ? t("detecting") : t("locUnknown"));
     $("ipTime").textContent = state.exitTime ? t("measuredSuffix", {time:timeStr(state.exitTime)}) : "";
-    $("kvIsp").textContent = state.isp || t("unknown");
-    $("kvAsn").textContent = state.asn || t("unknown");
-    $("kvV4").textContent = state.ipv4 || t("noV4");
-    $("kvV6").textContent = state.ipv6 || t("none");
-    $("kvColo").textContent = state.colo ? t("airport", {code:state.colo}) : t("unknown");
-    $("kvTz").textContent = state.tz || t("unknown");
+    $("kvIsp").textContent = state.isp || (state.whoPending ? t("detecting") : t("unknown"));
+    $("kvAsn").textContent = state.asn || (state.whoPending ? t("detecting") : t("unknown"));
+    $("kvV4").textContent = state.ipv4 || (state.v6Known ? t("noV4") : t("detecting"));
+    $("kvV6").textContent = state.ipv6 || (state.v6Known ? t("none") : t("detecting"));
+    $("kvColo").textContent = state.colo ? t("airport", {code:state.colo})
+      : (state.v6Known ? t("unknown") : t("detecting"));
+    $("kvTz").textContent = state.tz || (state.whoPending ? t("detecting") : t("unknown"));
     $("scamLink").href = "https://scamalytics.com/ip/" + encodeURIComponent(state.ip);
 
     var badges = [];
@@ -1749,17 +1811,19 @@
       detail = [state.proxySrc.black === "Y" ? t("srcIpinfo") : "",
                 state.proxySrc.free === true ? t("srcFree") : ""].filter(Boolean).join(" · ");
     } else if (state.proxyCode === "clean") detail = t("bothClean");
-    else if (state.proxyCode === "partial") detail = t("partialDetail");
+    else if (state.proxyCode === "partial")
+      detail = state.purity == null ? t("queryingProxy") : t("partialDetail");
     else if (state.proxyCode === "unknown") detail = t("unknownDetail");
     $("resultProxySub").textContent = detail ? head + " · " + detail : head;
 
-    $("resultNode").textContent = state.loc || t("locUnknown");
+    $("resultNode").textContent = state.loc || (state.whoPending ? t("detecting") : t("locUnknown"));
     var nodeParts = [];
     if (state.isp) nodeParts.push(state.isp);
     if (state.asn) nodeParts.push(state.asn);
     if (state.colo) nodeParts.push(t("cfPopShort", {code:state.colo}));
     if (state.tz) nodeParts.push(state.tz);
-    $("resultNodeSub").textContent = nodeParts.join(" · ") || t("ispUnknown");
+    $("resultNodeSub").textContent = nodeParts.join(" · ") ||
+      (state.whoPending ? t("identifying") : t("ispUnknown"));
   }
 
   function computePurity(black, free, isapi){
@@ -1865,13 +1929,18 @@
     });
   }
   var sitesPromise = null;
-  function sitesTest(){
-    if (sitesPromise) return sitesPromise;
+  function sitesTest(force){
+    /* force：上一轮还没跑完就换了节点重测，等它结束立刻用新节点再测一遍，
+       不拿旧节点的结果冒充 */
+    if (sitesPromise) return force ? sitesPromise.then(function(){ return sitesTest(true); }) : sitesPromise;
     state.siteResults = [null,null,null,null,null,null];
     renderSitesInit();
     sitesPromise = Promise.all(SITES.map(function(s, i){
       var t0 = performance.now();
-      return fetchT(bust(s.url), {mode:"no-cors", priority:"low"}, 7000).then(function(){
+      /* 只探连通性：响应头到就断开，不把 favicon 本体下完抢带宽 */
+      return fetchT(bust(s.url), {mode:"no-cors", priority:"low"}, 7000, function(r){
+        if (r.body && r.body.cancel) { try { r.body.cancel(); } catch(e){} }
+      }).then(function(){
         var ms = Math.round(performance.now() - t0);
         var el = $("site" + i);
         el.className = "site " + (ms > 2500 ? "slow" : "ok");
@@ -1898,7 +1967,8 @@
       $("leakV6").textContent = t("detecting");
       $("leakTz").textContent = t("detecting");
     } else {
-      if (state.ipv4 && state.ipv6) $("leakV6").innerHTML = t("leakDual");
+      if (!state.v6Known) $("leakV6").textContent = t("detecting");
+      else if (state.ipv4 && state.ipv6) $("leakV6").innerHTML = t("leakDual");
       else if (state.ipv6 && !state.ipv4) $("leakV6").textContent = t("leakV6Only");
       else $("leakV6").innerHTML = t("leakV6None");
       var browserTz = "";
@@ -1907,7 +1977,7 @@
         $("leakTz").innerHTML = state.tz === browserTz
           ? t("leakTzSame", {tz:esc(browserTz)})
           : t("leakTzDiff", {a:esc(browserTz), b:esc(state.tz)});
-      } else $("leakTz").textContent = t("leakCannot");
+      } else $("leakTz").textContent = state.whoPending ? t("detecting") : t("leakCannot");
     }
     renderRtc();
   }
@@ -1926,8 +1996,8 @@
     el.innerHTML = html;
   }
   var rtcPromise = null;
-  function rtcTest(){
-    if (rtcPromise) return rtcPromise;
+  function rtcTest(force){
+    if (rtcPromise) return force ? rtcPromise.then(function(){ return rtcTest(true); }) : rtcPromise;
     state.rtcData = null; renderRtc();
     if (typeof RTCPeerConnection === "undefined") {
       state.rtcData = {error:"rtcUnsupported"}; renderRtc();
@@ -1972,21 +2042,24 @@
   /* ---------- 网速（界面更新节流到约 8 次/秒，测速本身不受影响） ---------- */
   function setSpeedPhase(key, vars, pct){
     state.speedPhase = {key:key, vars:vars || null, pct:pct == null ? state.speedPhase.pct : pct};
-    $("speedPhase").textContent = t(key, vars);
+    var txt = t(key, vars);
+    if ($("speedPhase").textContent !== txt) $("speedPhase").textContent = txt;
     if (pct != null) $("speedBar").style.transform =
       "scaleX(" + Math.max(0, Math.min(100, pct)) / 100 + ")";
   }
   function latencyTest(){
     setGauge(null, "phaseLatency");
-    var times = [], chain = Promise.resolve(), N = 8;
+    var times = [], fails = 0, chain = Promise.resolve(), N = 8;
     for (var i = 0; i < N; i++) {
       (function(idx){
         chain = chain.then(function(){
+          /* 节点不通时别傻等 8 次超时：连败 3 次且一次没成功就提前判定失败 */
+          if (!times.length && fails >= 3) return;
           var t0 = performance.now();
-          return fetchT(bust("https://speed.cloudflare.com/__down?bytes=0"), {}, 8000)
-            .then(function(r){ return r.text(); })
+          return fetchT(bust("https://speed.cloudflare.com/__down?bytes=0"), {}, 4000,
+              function(r){ return r.text(); })
             .then(function(){ times.push(performance.now() - t0); })
-            .catch(function(){})
+            .catch(function(){ fails++; })
             .then(function(){ setSpeedPhase("speedLatProg", {i:idx + 1, n:N}, (idx + 1) / N * 15); });
         });
       })(i);
@@ -2003,9 +2076,11 @@
       $("spJitter").textContent = fmt(jitter, 0);
     });
   }
-  function downloadChunk(bytes, onProgress){
+  function downloadChunk(bytes, onProgress, deadline){
     var t0 = performance.now(), received = 0, lastUi = 0;
-    return fetchT("https://speed.cloudflare.com/__down?bytes=" + bytes + "&_=" + Date.now(), {}, 60000)
+    /* deadline：慢节点到点就停，用已收到的字节算速度，不让一档 25MB 拖几分钟 */
+    var headTimeout = deadline ? Math.max(2000, deadline - Date.now()) : 60000;
+    return fetchT("https://speed.cloudflare.com/__down?bytes=" + bytes + "&_=" + Date.now(), {}, headTimeout)
       .then(function(r){
         if (!r.ok || !r.body || !r.body.getReader) {
           return r.arrayBuffer().then(function(buf){
@@ -2017,11 +2092,19 @@
           return reader.read().then(function(res){
             if (res.done) return {bytes: received, ms: performance.now() - t0};
             received += res.value.byteLength;
-            if (onProgress) {
-              var now = performance.now();
-              if (now - lastUi > 120) { lastUi = now; onProgress(received, now - t0); }
+            var now = performance.now();
+            if (deadline && Date.now() >= deadline) {
+              try { reader.cancel(); } catch(e){}
+              return {bytes: received, ms: now - t0, cut:true};
+            }
+            if (onProgress && now - lastUi > 120) {
+              lastUi = now; onProgress(received, now - t0);
             }
             return pump();
+          }, function(){
+            /* 流中途断开：已有数据就按已有算，没有才算失败 */
+            if (received > 0) return {bytes: received, ms: performance.now() - t0, cut:true, err:true};
+            throw new Error(t("errDown"));
           });
         }
         return pump();
@@ -2030,9 +2113,17 @@
   function downloadTest(){
     setSpeedPhase("speedDownStart", null, 20);
     setGauge(0, "phaseDown");
-    return downloadChunk(1000000).then(function(){
+    /* 预热 1MB 最多等 8 秒；慢到预热都下不完，预热本身就是有效测量，直接出结果 */
+    return downloadChunk(1000000, null, Date.now() + 8000).then(function(warm){
+      if (warm.cut && !warm.err && warm.bytes > 0) {
+        state.down = warm.bytes * 8 / (warm.ms / 1000) / 1e6;
+        $("spDown").textContent = fmt(state.down);
+        setGauge(state.down, "phaseDownDone");
+        return;
+      }
       var sizes = [5000000, 10000000, 25000000];
       var totalBytes = 0, totalMs = 0, idx = 0;
+      var deadline = Date.now() + 10000;
       function next(){
         if (idx >= sizes.length || totalMs > 9000) return Promise.resolve();
         var size = sizes[idx++];
@@ -2041,8 +2132,9 @@
           $("spDown").textContent = fmt(live);
           setGauge(live, "phaseDown");
           setSpeedPhase("speedDownProg", {v:fmt(live)}, 20 + Math.min(40, (totalMs + ms) / 9000 * 40));
-        }).then(function(r){
+        }, deadline).then(function(r){
           totalBytes += r.bytes; totalMs += r.ms;
+          if (r.cut) return;
           var mbps = totalBytes * 8 / (totalMs / 1000) / 1e6;
           if (mbps < 8 && totalMs > 5000) return;
           return next();
@@ -2061,16 +2153,20 @@
     setSpeedPhase("speedUpStart", null, 65);
     setGauge(0, "phaseUp");
     if (!upBuffer) upBuffer = new Uint8Array(5000000);
-    var sizes = [500000, 2000000, 5000000];
+    /* 档位拆细：上传没有进度回调，档位越小指针和数字更新越跟手 */
+    var sizes = [500000, 2000000, 2000000, 2000000, 5000000];
     var totalBytes = 0, totalMs = 0, idx = 0;
+    var deadline = Date.now() + 12000;
     function next(){
       if (idx >= sizes.length || totalMs > 9000) return Promise.resolve();
       var size = sizes[idx++];
       var payload = new Blob([upBuffer.subarray(0, size)], {type:"text/plain"});
       var t0 = performance.now();
+      /* 单档超时按剩余预算给：慢上传到点收尾用已测数据，不再整项判失败 */
+      var budget = Math.max(3000, deadline - Date.now());
       return fetchT("https://speed.cloudflare.com/__up?_=" + Date.now(),
-                    {method:"POST", body:payload}, 60000)
-        .then(function(r){ return r.text(); })
+                    {method:"POST", body:payload}, budget,
+                    function(r){ return r.text(); })
         .then(function(){
           totalBytes += size; totalMs += performance.now() - t0;
           var mbps = totalBytes * 8 / (totalMs / 1000) / 1e6;
@@ -2079,6 +2175,9 @@
           setSpeedPhase("speedUpProg", {v:fmt(mbps)}, 65 + Math.min(33, totalMs / 9000 * 33));
           if (mbps < 5 && totalMs > 5000) return;
           return next();
+        }, function(e){
+          if (totalBytes > 0) return; /* 已有有效数据，超时/断开就到此为止 */
+          throw e;
         });
     }
     return next().then(function(){
@@ -2092,10 +2191,12 @@
   }
   function speedTest(){
     state.ping = state.jitter = state.down = state.up = null;
+    state.speedRunning = true;
     ["spPing","spJitter","spDown","spUp"].forEach(function(id){ $(id).textContent = "--"; });
     setSpeedPhase("speedPrep", null, 2);
     return latencyTest().then(downloadTest).then(uploadTest)
-      .catch(function(e){
+      .then(function(){ state.speedRunning = false; }, function(e){
+        state.speedRunning = false;
         setSpeedPhase("speedInterrupted", {msg:e.message, msgKey:e.i18nKey || null}, 0);
         setGauge(null, "phaseSpeedFail");
         throw e;
@@ -2307,10 +2408,12 @@
   function runQuick(initial){
     if (state.running) return Promise.resolve();
     setRunning(true);
-    return quickTest().then(function(){
+    quickTest(true);
+    return state.quickAll.then(function(){
       setRunning(false);
+      /* 连通性/WebRTC 后台跑，不锁按钮：以前最慢要等 7 秒超时按钮才恢复 */
       if (initial) whenIdle(function(){ sitesTest(); rtcTest(); });
-      else return Promise.all([sitesTest(), rtcTest()]);
+      else { sitesTest(true); rtcTest(true); }
     });
   }
   function runSpeedOnly(){
@@ -2330,19 +2433,28 @@
     if (state.running) return;
     setRunning(true);
     var speedOk = false;
-    quickTest()
-      .then(function(){ return speedTest(); })
-      .then(function(){ speedOk = true; renderEval(); }, function(){ speedOk = false; renderEval(); })
-      .then(function(){ return Promise.all([sitesTest(), rtcTest()]); })
+    /* 出口一确认就开始测速，纯净度三家库在后台查完（小请求，不影响测速）；
+       记录和「完成」不等连通性/WebRTC，它们后台跑完自动刷新评价 */
+    quickTest(false)
       .then(function(){
+        if (!state.ip) return null;
+        return speedTest().then(
+          function(){ speedOk = true; },
+          function(){ speedOk = false; });
+      })
+      .then(function(){ return state.quickAll; })
+      .then(function(){
+        renderEval();
         if (speedOk && state.ip) {
           addRecord(true);
           setStatus("ok", "statusFullDone", {time:timeStr()});
           toast(t("toastFullDone"));
-        } else {
+        } else if (state.quickState !== "failed") {
+          /* 出口失败时状态栏已有具体原因，不用笼统的「未完成」盖掉 */
           setStatus("err", "statusFullFail");
         }
         setRunning(false);
+        sitesTest(true); rtcTest(true);
       });
   }
 
@@ -2405,8 +2517,8 @@
     if (cmtState.status === "loading") return;
     cmtState.status = "loading"; renderComments();
     fetchT("https://api.github.com/repos/wwst759/vpn-node-tester/issues?state=all&sort=updated&direction=desc&per_page=8",
-      {headers:{Accept:"application/vnd.github+json"}, priority:"low"}, 9000)
-      .then(function(r){ if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      {headers:{Accept:"application/vnd.github+json"}, priority:"low"}, 9000,
+      function(r){ if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(function(list){
         cmtState.items = (Array.isArray(list) ? list : [])
           .filter(function(it){ return it && !it.pull_request; }).slice(0, 8);
@@ -2415,7 +2527,12 @@
         cmtState.status = "error"; renderComments();
       });
   }
-  $("cmtText").addEventListener("input", cmtUpdateLink);
+  /* 打字时每键都拼链接在低端机上会顿，合并到下一帧再更新（点发表时仍同步刷新） */
+  var cmtRaf = null;
+  $("cmtText").addEventListener("input", function(){
+    if (cmtRaf) return;
+    cmtRaf = requestAnimationFrame(function(){ cmtRaf = null; cmtUpdateLink(); });
+  });
   $("cmtCat").addEventListener("change", cmtUpdateLink);
   $("cmtAttach").addEventListener("change", cmtUpdateLink);
   $("cmtPost").addEventListener("click", function(e){
