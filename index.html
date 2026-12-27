@@ -4,7 +4,22 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
+<meta name="description" id="metaDesc" content="挂上 VPN 后一键测试出口 IP、代理标记、节点所在地、IP 纯净度、延迟与网速。" />
 <link rel="icon" href="data:," />
+<!-- 提速：提前与检测接口建连（DNS+TCP+TLS），点开链接首屏检测少等几轮握手 -->
+<link rel="preconnect" href="https://api.ipify.org" crossorigin />
+<link rel="preconnect" href="https://api6.ipify.org" crossorigin />
+<link rel="preconnect" href="https://www.cloudflare.com" crossorigin />
+<link rel="preconnect" href="https://ipwho.is" crossorigin />
+<link rel="preconnect" href="https://speed.cloudflare.com" crossorigin />
+<link rel="dns-prefetch" href="https://blackbox.ipinfo.app" />
+<link rel="dns-prefetch" href="https://freeipapi.com" />
+<link rel="dns-prefetch" href="https://api.ipapi.is" />
+<link rel="dns-prefetch" href="https://www.google.com" />
+<link rel="dns-prefetch" href="https://www.youtube.com" />
+<link rel="dns-prefetch" href="https://x.com" />
+<link rel="dns-prefetch" href="https://github.com" />
+<link rel="dns-prefetch" href="https://api.github.com" />
 <title>VPN 节点测试</title>
 <style>
   :root{
@@ -27,17 +42,42 @@
     margin:0;background:var(--bg);color:var(--ink);
     font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
     padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+    -webkit-tap-highlight-color:transparent;
   }
-  main{max-width:880px;margin:0 auto;padding:16px 14px 40px}
+  main{max-width:1280px;margin:0 auto;padding:12px 14px 40px}
+  /* 宽屏：左测试、右评论区；窄屏上下排，评论区在内容下方 */
+  .layout{display:grid;grid-template-columns:minmax(0,860px) minmax(320px,360px);gap:16px;justify-content:center;align-items:start}
+  .content{min-width:0}
+  @media (max-width:1080px){
+    main{max-width:880px}
+    .layout{grid-template-columns:minmax(0,1fr)}
+  }
   .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
-  button{font:inherit;cursor:pointer;border:none;border-radius:12px;min-height:44px;padding:10px 16px}
+  button{font:inherit;cursor:pointer;border:none;border-radius:12px;min-height:44px;padding:10px 16px;touch-action:manipulation}
   button:disabled{opacity:.55;cursor:default}
+
+  /* 语言选择 */
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px}
+  .topbar .lang-box{display:flex;align-items:center;gap:8px;margin-left:auto}
+  .cmt-jump{display:inline-flex;align-items:center;min-height:40px;padding:7px 16px;border-radius:999px;
+    background:var(--card);border:1px solid var(--line);color:var(--blue);text-decoration:none;font-size:14px;font-weight:700}
+  .topbar label{color:var(--sub);font-size:13px;font-weight:600}
+  .topbar select{
+    font:inherit;font-size:14px;font-weight:600;color:var(--ink);
+    background:var(--card);border:1px solid var(--line);border-radius:999px;
+    min-height:40px;padding:7px 34px 7px 14px;cursor:pointer;touch-action:manipulation;
+    appearance:none;-webkit-appearance:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-repeat:no-repeat;background-position:right 13px center;
+  }
 
   /* 仪表盘测速（深色面板，两种模式一致） */
   .dial-card{background:radial-gradient(120% 90% at 50% 0%,#16233d 0%,#0d1526 58%,#0a111f 100%);
     border:1px solid #22365a;border-radius:24px;box-shadow:var(--shadow);
-    padding:18px 14px 22px;text-align:center;color:#e8eef5}
-  .dial-card svg{width:min(540px,100%);height:auto;display:block;margin:0 auto}
+    padding:18px 14px 22px;text-align:center;color:#e8eef5;contain:layout style}
+  .dial-card svg{width:min(540px,100%);height:auto;aspect-ratio:420/330;display:block;margin:0 auto}
+  /* 指针走 CSS transform（合成层动画），不再每帧改 SVG 属性触发重绘 */
+  #dialNeedle{transform-box:view-box;transform-origin:210px 190px;will-change:transform}
   .dial-btn{display:block;width:min(340px,86%);margin:6px auto 0;padding:16px 20px;border-radius:14px;
     background:linear-gradient(180deg,#35b6ff,#0a7fe0);color:#fff;font-size:22px;font-weight:700;
     letter-spacing:.14em;text-indent:.14em;box-shadow:0 10px 26px rgba(10,127,224,.45)}
@@ -61,9 +101,11 @@
   .btn-sub{flex:1 1 130px;background:var(--chip);color:var(--ink);font-size:15px;font-weight:600;border:1px solid var(--line)}
   .hero .note{color:var(--sub);font-size:12.5px;margin:12px 2px 0;line-height:1.5}
 
-  section.card{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);padding:18px;margin-top:14px}
+  /* 首屏以下卡片延迟渲染，进链接先把仪表盘和结果区画出来，滚动更顺 */
+  section.card{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);padding:18px;margin-top:14px;
+    content-visibility:auto;contain-intrinsic-size:auto 320px}
   section.card h2{margin:0 0 2px;font-size:17px;display:flex;align-items:center;gap:8px}
-  section.card h2 .tag{margin-left:auto;font-size:12px;font-weight:600;color:var(--sub)}
+  section.card h2 .tag{margin-left:auto;font-size:12px;font-weight:600;color:var(--sub);text-align:right}
   section.card .desc{color:var(--sub);font-size:13px;margin:0 0 14px;line-height:1.55}
 
   .ip-big{font-size:clamp(22px,6vw,32px);font-weight:700;letter-spacing:.2px;word-break:break-all;line-height:1.25}
@@ -112,7 +154,9 @@
   .speed-cell .num{font-size:clamp(26px,7vw,38px);font-weight:800;line-height:1.15;margin-top:4px;font-variant-numeric:tabular-nums}
   .speed-cell .unit{color:var(--sub);font-size:12.5px}
   .bar{height:8px;border-radius:99px;background:var(--chip);overflow:hidden;margin-top:14px}
-  .bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:99px;transition:width .25s ease}
+  /* 进度条走 scaleX 合成动画，不再改 width 触发布局 */
+  .bar i{display:block;height:100%;width:100%;background:var(--accent);border-radius:99px;
+    transform:scaleX(0);transform-origin:left center;will-change:transform;transition:transform .25s ease}
   .speed-phase{color:var(--sub);font-size:13px;margin-top:8px;min-height:18px}
 
   /* 连通性 */
@@ -133,6 +177,26 @@
   .leak .r .warn{color:var(--warn);font-weight:700}
   .leak .r .bad{color:var(--bad);font-weight:700}
 
+  /* 真实评价与建议 */
+  .eval-note{color:var(--warn);font-size:13.5px;font-weight:600;line-height:1.6;margin:0 0 12px}
+  .eval-head{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+  .eval-grade{flex:none;font-size:30px;font-weight:800;border-radius:16px;padding:12px 20px;background:var(--card2);border:1px solid var(--line)}
+  .eval-grade.good{color:var(--good)} .eval-grade.warn{color:var(--warn)} .eval-grade.bad{color:var(--bad)}
+  .eval-sum{flex:1 1 240px;min-width:0}
+  .eval-sum b{display:block;font-size:16px;margin-bottom:4px}
+  .eval-sum span{color:var(--sub);font-size:14px;line-height:1.6}
+  .eval-data{color:var(--sub);font-size:13px;margin:12px 0 0;word-break:break-all}
+  #secEval h3{font-size:15px;margin:18px 0 8px}
+  .uses{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  @media (max-width:640px){.uses{grid-template-columns:1fr}}
+  .use{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}
+  .use .uname{font-weight:700;font-size:15px}
+  .use .ufit{float:right;font-weight:800;font-size:14px}
+  .ufit.good{color:var(--good)} .ufit.warn{color:var(--warn)} .ufit.bad{color:var(--bad)} .ufit.na{color:var(--sub)}
+  .use .ureason{display:block;color:var(--sub);font-size:13px;line-height:1.6;margin-top:6px;clear:both}
+  .eval-list{margin:0;padding-left:22px;color:var(--ink);font-size:14px;line-height:1.7}
+  .eval-list li{margin:4px 0}
+  .eval-caveat{color:var(--sub);font-size:12.5px;line-height:1.7;margin:16px 0 0}
   /* 对比记录 */
   .rec{border:1px solid var(--line);background:var(--card2);border-radius:14px;padding:12px 14px;margin-top:10px}
   .rec .r1{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
@@ -142,12 +206,69 @@
   .empty{color:var(--sub);font-size:14px;line-height:1.6}
   footer{color:var(--sub);font-size:12.5px;line-height:1.7;margin-top:18px;padding:0 4px}
   footer a{color:var(--blue)}
+  /* 右侧评论区（GitHub Issues 承载公开讨论） */
+  aside.comments{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);
+    padding:18px;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain}
+  @media (max-width:1080px){
+    aside.comments{position:static;max-height:none;overflow:visible;margin-top:14px}
+  }
+  aside.comments h2{margin:0 0 2px;font-size:17px;display:flex;align-items:center;gap:8px}
+  aside.comments h2 .tag{margin-left:auto;font-size:12px;font-weight:600;color:var(--sub);text-align:right}
+  aside.comments .desc{color:var(--sub);font-size:13px;margin:0 0 14px;line-height:1.6}
+  aside.comments label.flabel{display:block;color:var(--sub);font-size:13px;font-weight:700;margin:12px 0 6px}
+  aside.comments select,aside.comments textarea{
+    width:100%;font:inherit;font-size:14.5px;color:var(--ink);background:var(--card2);
+    border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-height:44px}
+  aside.comments textarea{min-height:112px;line-height:1.6;resize:vertical}
+  aside.comments select:focus,aside.comments textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
+  .cmt-prompts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .cmt-prompts button{background:var(--chip);border:1px solid var(--line);color:var(--ink);
+    font-size:13px;font-weight:600;min-height:38px;padding:7px 12px;border-radius:999px}
+  .cmt-count{color:var(--sub);font-size:12px;text-align:right;margin-top:4px;font-variant-numeric:tabular-nums}
+  .cmt-attach{display:flex;gap:9px;align-items:flex-start;font-size:13.5px;line-height:1.55;margin-top:10px;cursor:pointer}
+  .cmt-attach input{width:18px;height:18px;margin:1px 0 0;flex:none;accent-color:var(--accent)}
+  .cmt-post{display:flex;align-items:center;justify-content:center;min-height:48px;margin-top:14px;
+    background:var(--accent);color:var(--accent-ink);border-radius:14px;text-decoration:none;font-size:16px;font-weight:700;padding:12px 16px;text-align:center}
+  .cmt-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+  .cmt-row .mini-btn{flex:1 1 120px}
+  .cmt-all{display:inline-flex;align-items:center;justify-content:center;flex:1 1 120px;min-height:38px;padding:7px 14px;
+    border-radius:10px;background:var(--chip);border:1px solid var(--line);color:var(--blue);
+    text-decoration:none;font-size:13px;font-weight:700;text-align:center}
+  .cmt-privacy{color:var(--sub);font-size:12.5px;line-height:1.65;margin:12px 0 0}
+  .cmt-recent-head{display:flex;align-items:center;gap:8px;margin:20px 0 4px;padding-top:16px;border-top:1px solid var(--line)}
+  .cmt-recent-head h3{font-size:15px;margin:0}
+  .cmt-recent-head button{margin-left:auto}
+  .cmt-item{padding:11px 2px;border-bottom:1px solid var(--line)}
+  .cmt-item:last-child{border-bottom:none}
+  .cmt-item a.ctitle{color:var(--ink);text-decoration:none;font-weight:700;font-size:14.5px;line-height:1.5;word-break:break-word}
+  .cmt-item a.ctitle:hover{color:var(--blue)}
+  .cmt-meta{color:var(--sub);font-size:12.5px;line-height:1.6;margin-top:3px;word-break:break-word}
+  .cmt-state{display:inline-block;border:1px solid var(--line);background:var(--chip);border-radius:999px;
+    padding:1px 8px;font-size:11.5px;font-weight:700;margin-right:6px;vertical-align:1px}
+  .cmt-state.open{color:var(--good)} .cmt-state.closed{color:var(--sub)}
   .toast{position:fixed;left:50%;bottom:calc(22px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));transform:translateX(-50%) translateY(16px);background:var(--ink);color:var(--bg);padding:11px 20px;border-radius:99px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;z-index:9;max-width:92vw;text-align:center}
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 </style>
 </head>
 <body>
 <main>
+<div class="layout">
+<div class="content">
+  <div class="topbar">
+    <a class="cmt-jump" href="#secComments" data-i18n="cmtJump">评论区</a>
+    <div class="lang-box">
+    <label for="langSel" data-i18n="lang">语言</label>
+    <select id="langSel" aria-label="Language / 语言">
+      <option value="zh">简体中文</option>
+      <option value="zh-TW">繁體中文</option>
+      <option value="en">English</option>
+      <option value="ja">日本語</option>
+      <option value="ko">한국어</option>
+      <option value="ru">Русский</option>
+    </select>
+    </div>
+  </div>
+
   <section class="dial-card" aria-label="网速仪表盘">
     <svg id="dialSvg" viewBox="0 0 420 330" role="img" aria-label="测速仪表盘，刻度单位 Mbps，最高 5G">
       <path d="M98.3 301.7 A158 158 0 1 1 321.7 301.7" fill="none" stroke="#24365c" stroke-width="36"/>
@@ -155,7 +276,7 @@
             stroke-width="36" stroke-dasharray="744.5" stroke-dashoffset="744.5"/>
       <g id="dialTicks" stroke="#5b7bab" stroke-width="2"></g>
       <g id="dialLabels" fill="#c7d5e8" font-size="19" font-weight="600" text-anchor="middle"></g>
-      <g id="dialNeedle" transform="rotate(-135 210 190)">
+      <g id="dialNeedle">
         <defs>
           <linearGradient id="needleGrad" x1="0" y1="1" x2="0" y2="0">
             <stop offset="0" stop-color="#8d99a8"/><stop offset="1" stop-color="#f2f6fb"/>
@@ -170,64 +291,70 @@
         <tspan id="dialValue">--</tspan><tspan fill="#8fb3d9" font-size="16" font-weight="600"> Mbps</tspan>
       </text>
     </svg>
-    <button class="dial-btn" id="btnFull">开始测试</button>
-    <p class="dial-cap">全面测试：出口 IP、纯净度、延迟、下载与上传，指针显示实时网速。换一个节点再测一次，就能对比哪个节点更好。</p>
+    <button class="dial-btn" id="btnFull" data-i18n="start">开始测试</button>
+    <p class="dial-cap" data-i18n="dialCap">全面测试：出口 IP、纯净度、延迟、下载与上传，指针显示实时网速。换一个节点再测一次，就能对比哪个节点更好。</p>
   </section>
 
   <div class="hero" style="margin-top:14px">
-    <p class="lead">挂上 VPN、选好节点后点上方<b>「开始测试」</b>；只想看某一项，用下面两个按钮。</p>
+    <p class="lead" data-i18n-html="lead">挂上 VPN、选好节点后点上方<b>「开始测试」</b>；只想看某一项，用下面两个按钮。</p>
     <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">打开页面已自动检测出口 IP…</span></div>
     <div class="actions">
-      <button class="btn-sub" id="btnQuick">只测 IP / 纯净度</button>
-      <button class="btn-sub" id="btnSpeed">只测网速</button>
+      <button class="btn-sub" id="btnQuick" data-i18n="btnQuick">只测 IP / 纯净度</button>
+      <button class="btn-sub" id="btnSpeed" data-i18n="btnSpeed">只测网速</button>
     </div>
-    <p class="note">所有检测都在你手机浏览器里、走你当前这条连接实测。测速走 Cloudflare 节点，大约消耗 20–60 MB 流量，流量紧张时慎点。</p>
+    <p class="note" data-i18n="heroNote">所有检测都在你手机浏览器里、走你当前这条连接实测。测速走 Cloudflare 节点，大约消耗 20–60 MB 流量，流量紧张时慎点。</p>
   </div>
 
   <section class="card" id="secResult">
-    <h2>测试结果 <span class="tag" id="resultTime">等待测试完成</span></h2>
-    <p class="desc">测试完成后，当前连接的 IP 地址、代理状态和出口节点汇总在这里，换节点重测会自动更新。</p>
+    <h2><span data-i18n="result">测试结果</span> <span class="tag" id="resultTime">等待测试完成</span></h2>
+    <p class="desc" data-i18n="resultDesc">测试完成后，当前连接的 IP 地址、代理状态和出口节点汇总在这里，换节点重测会自动更新。</p>
     <div class="result-grid">
       <div class="result-cell">
-        <div class="rlabel">IP 地址</div>
+        <div class="rlabel" data-i18n="ipAddr">IP 地址</div>
         <div class="rvalue mono" id="resultIp">检测中…</div>
         <div class="rsub mono" id="resultIpSub">正在获取出口地址</div>
       </div>
       <div class="result-cell">
-        <div class="rlabel">代理</div>
+        <div class="rlabel" data-i18n="proxy">代理</div>
         <div class="rvalue" id="resultProxy">检测中…</div>
         <div class="rsub" id="resultProxySub">正在查询代理 / VPN 标记</div>
       </div>
       <div class="result-cell">
-        <div class="rlabel">节点</div>
+        <div class="rlabel" data-i18n="node">节点</div>
         <div class="rvalue" id="resultNode">检测中…</div>
         <div class="rsub" id="resultNodeSub">正在识别出口所在地与运营商</div>
       </div>
     </div>
   </section>
 
+  <section class="card" id="secEval">
+    <h2><span data-i18n="evalTitle">真实评价与建议</span> <span class="tag" data-i18n="evalTag">基于本次实测，不吹不黑</span></h2>
+    <p class="desc" data-i18n="evalDesc">下面只按这次测到的真实数据说话。</p>
+    <div id="evalBody"></div>
+  </section>
+
   <section class="card" id="secIp">
-    <h2>出口节点 <span class="tag" id="ipTime"></span></h2>
-    <p class="desc">网站看到的你，就是这个 IP。位置和运营商对不对得上你选的节点，一眼能看出来。</p>
+    <h2><span data-i18n="exit">出口节点</span> <span class="tag" id="ipTime"></span></h2>
+    <p class="desc" data-i18n="exitDesc">网站看到的你，就是这个 IP。位置和运营商对不对得上你选的节点，一眼能看出来。</p>
     <div class="ip-big mono" id="exitIp">检测中…</div>
     <div class="ip-loc" id="exitLoc"></div>
     <div class="badges" id="exitBadges"></div>
     <dl class="kv">
-      <div><dt>运营商 / 组织</dt><dd id="kvIsp">—</dd></div>
+      <div><dt data-i18n="ispOrg">运营商 / 组织</dt><dd id="kvIsp">—</dd></div>
       <div><dt>ASN</dt><dd id="kvAsn" class="mono">—</dd></div>
-      <div><dt>IPv4 出口</dt><dd id="kvV4" class="mono">—</dd></div>
-      <div><dt>IPv6 出口</dt><dd id="kvV6" class="mono">—</dd></div>
-      <div><dt>Cloudflare 接入点</dt><dd id="kvColo">—</dd></div>
-      <div><dt>IP 所在时区</dt><dd id="kvTz">—</dd></div>
+      <div><dt data-i18n="v4exit">IPv4 出口</dt><dd id="kvV4" class="mono">—</dd></div>
+      <div><dt data-i18n="v6exit">IPv6 出口</dt><dd id="kvV6" class="mono">—</dd></div>
+      <div><dt data-i18n="cfPop">Cloudflare 接入点</dt><dd id="kvColo">—</dd></div>
+      <div><dt data-i18n="ipTz">IP 所在时区</dt><dd id="kvTz">—</dd></div>
     </dl>
     <div class="row-btns">
-      <button class="mini-btn" id="btnCopyIp">复制出口 IP</button>
+      <button class="mini-btn" id="btnCopyIp" data-i18n="copyIp">复制出口 IP</button>
     </div>
   </section>
 
   <section class="card" id="secPurity">
-    <h2>IP 纯净度 <span class="tag">多库交叉参考分</span></h2>
-    <p class="desc">分数越高越像普通家庭宽带，越不容易被网站弹验证码、限流或封号。下面每一项扣分都写明了来源；这不是 ping0 / Scamalytics 的官方风控值，要深查点最下面两个链接。</p>
+    <h2><span data-i18n="purity">IP 纯净度</span> <span class="tag" data-i18n="purityTag">多库交叉参考分</span></h2>
+    <p class="desc" data-i18n="purityDesc">分数越高越像普通家庭宽带，越不容易被网站弹验证码、限流或封号。下面每一项扣分都写明了来源；这不是 ping0 / Scamalytics 的官方风控值，要深查点最下面两个链接。</p>
     <div class="purity-flex">
       <div class="gauge">
         <svg viewBox="0 0 168 100" aria-hidden="true">
@@ -238,81 +365,1101 @@
         <div class="score" id="purityScore">--</div>
         <div class="verdict" id="purityVerdict">等待检测</div>
       </div>
-      <div class="signals" id="signals">
-        <div class="sig"><span class="name">检测中</span><span class="val">正在查询多个 IP 数据库…</span><span class="pts na"></span></div>
-      </div>
+      <div class="signals" id="signals"></div>
     </div>
     <div class="deep-links">
-      <a href="https://ping0.cc/" target="_blank" rel="noopener">ping0 深查：风控值 / 原生 IP ↗</a>
-      <a id="scamLink" href="https://scamalytics.com/ip/" target="_blank" rel="noopener">Scamalytics 深查：欺诈分 ↗</a>
+      <a href="https://ping0.cc/" target="_blank" rel="noopener" data-i18n="ping0">ping0 深查：风控值 / 原生 IP ↗</a>
+      <a id="scamLink" href="https://scamalytics.com/ip/" target="_blank" rel="noopener" data-i18n="scam">Scamalytics 深查：欺诈分 ↗</a>
     </div>
   </section>
 
   <section class="card" id="secSpeed">
-    <h2>网速 <span class="tag">Cloudflare 测速点</span></h2>
-    <p class="desc">延迟越低、抖动越小，刷视频和聊天越跟手；下载决定看视频清不清，上传影响发图发视频。</p>
+    <h2><span data-i18n="speed">网速</span> <span class="tag" data-i18n="speedTag">Cloudflare 测速点</span></h2>
+    <p class="desc" data-i18n="speedDesc">延迟越低、抖动越小，刷视频和聊天越跟手；下载决定看视频清不清，上传影响发图发视频。</p>
     <div class="speed-grid">
-      <div class="speed-cell"><div class="label">延迟 Ping</div><div class="num" id="spPing">--</div><div class="unit">毫秒 ms</div></div>
-      <div class="speed-cell"><div class="label">抖动</div><div class="num" id="spJitter">--</div><div class="unit">毫秒 ms</div></div>
-      <div class="speed-cell"><div class="label">下载</div><div class="num" id="spDown">--</div><div class="unit">Mbps</div></div>
-      <div class="speed-cell"><div class="label">上传</div><div class="num" id="spUp">--</div><div class="unit">Mbps</div></div>
+      <div class="speed-cell"><div class="label" data-i18n="ping">延迟 Ping</div><div class="num" id="spPing">--</div><div class="unit" data-i18n="ms">毫秒 ms</div></div>
+      <div class="speed-cell"><div class="label" data-i18n="jitter">抖动</div><div class="num" id="spJitter">--</div><div class="unit" data-i18n="ms">毫秒 ms</div></div>
+      <div class="speed-cell"><div class="label" data-i18n="down">下载</div><div class="num" id="spDown">--</div><div class="unit">Mbps</div></div>
+      <div class="speed-cell"><div class="label" data-i18n="up">上传</div><div class="num" id="spUp">--</div><div class="unit">Mbps</div></div>
     </div>
     <div class="bar"><i id="speedBar"></i></div>
     <div class="speed-phase" id="speedPhase">还没测速，点上方「开始测试」或「只测网速」。</div>
   </section>
 
   <section class="card" id="secSites">
-    <h2>常用站点连通性</h2>
-    <p class="desc">从你当前节点直接连这些站点，显示连上要多久。连不上的会标红——多半是这个节点被封或线路不通。</p>
+    <h2 data-i18n="sites">常用站点连通性</h2>
+    <p class="desc" data-i18n="sitesDesc">从你当前节点直接连这些站点，显示连上要多久。连不上的会标红——多半是这个节点被封或线路不通。</p>
     <div class="sites" id="sites"></div>
   </section>
 
   <section class="card" id="secLeak">
-    <h2>泄漏检查</h2>
-    <p class="desc">看看有没有绕过 VPN 暴露真实地址的口子。</p>
-    <div class="leak"><b class="t">WebRTC 泄漏</b><span class="r" id="leakRtc">检测中…</span></div>
-    <div class="leak"><b class="t">IPv6 出口</b><span class="r" id="leakV6">检测中…</span></div>
-    <div class="leak"><b class="t">时区一致性</b><span class="r" id="leakTz">检测中…</span></div>
+    <h2 data-i18n="leak">泄漏检查</h2>
+    <p class="desc" data-i18n="leakDesc">看看有没有绕过 VPN 暴露真实地址的口子。</p>
+    <div class="leak"><b class="t" data-i18n="rtc">WebRTC 泄漏</b><span class="r" id="leakRtc">检测中…</span></div>
+    <div class="leak"><b class="t" data-i18n="v6t">IPv6 出口</b><span class="r" id="leakV6">检测中…</span></div>
+    <div class="leak"><b class="t" data-i18n="tzt">时区一致性</b><span class="r" id="leakTz">检测中…</span></div>
   </section>
 
   <section class="card" id="secHistory">
-    <h2>节点对比记录 <span class="tag">本页内保存，刷新清空</span></h2>
-    <p class="desc">每次「开始测试」完成会自动记一条。换节点测几次，横向比纯净度、延迟和网速，挑最好的那个。</p>
-    <div id="history"><p class="empty">还没有记录。先跑一次全面测试。</p></div>
+    <h2><span data-i18n="hist">节点对比记录</span> <span class="tag" data-i18n="histTag">本页内保存，刷新清空</span></h2>
+    <p class="desc" data-i18n="histDesc">每次「开始测试」完成会自动记一条。换节点测几次，横向比纯净度、延迟和网速，挑最好的那个。</p>
+    <div id="history"></div>
     <div class="row-btns">
-      <button class="mini-btn" id="btnAddRec">把当前结果加入对比</button>
-      <button class="mini-btn" id="btnCopyReport">复制对比报告</button>
-      <button class="mini-btn" id="btnClearRec">清空记录</button>
+      <button class="mini-btn" id="btnAddRec" data-i18n="addRec">把当前结果加入对比</button>
+      <button class="mini-btn" id="btnCopyReport" data-i18n="copyReport">复制对比报告</button>
+      <button class="mini-btn" id="btnClearRec" data-i18n="clearRec">清空记录</button>
     </div>
   </section>
 
-  <footer>
-    数据来源：出口与类型判定 ipwho.is / IPinfo，代理标记 IPinfo Blackbox 与 FreeIPAPI，接入点与测速 Cloudflare（speed.cloudflare.com）。
-    纯净度为本页按上述信号汇总的参考分，各家数据库口径不同，重要账号登录前建议再用 ping0、Scamalytics 交叉确认。
-    <br><br>
-    免责声明：此为 AI 制作。本页所有检测结果仅供参考，不保证准确性、完整性或实时性，也不构成任何专业建议；因使用本页或依据检测结果作出决定而产生的后果，由使用者自行承担。请遵守所在地法律法规及相关服务条款。
-  </footer>
+  <footer data-i18n-html="footer"></footer>
+</div>
+
+<aside class="comments" id="secComments" aria-label="评论区">
+  <h2><span data-i18n="cmtTitle">评论区 · 讨论与建议</span> <span class="tag" data-i18n="cmtTag">公开讨论</span></h2>
+  <p class="desc" data-i18n="cmtDesc">测完说说这个节点卡不卡，也可以提建议、留改进想法。留言会发到开源仓库的 GitHub Issues，大家都能看到和回复；发表需要登录 GitHub。</p>
+
+  <label class="flabel" for="cmtCat" data-i18n="cmtCatLabel">类型</label>
+  <select id="cmtCat">
+    <option value="catDiscuss" data-i18n="catDiscuss">讨论</option>
+    <option value="catLag" data-i18n="catLag">节点卡顿反馈</option>
+    <option value="catSuggest" data-i18n="catSuggest">功能建议</option>
+    <option value="catImprove" data-i18n="catImprove">改进想法</option>
+    <option value="catBug" data-i18n="catBug">问题反馈</option>
+  </select>
+
+  <label class="flabel" for="cmtText" data-i18n="cmtTextLabel">留言</label>
+  <textarea id="cmtText" maxlength="2000" rows="5"></textarea>
+  <div class="cmt-count" id="cmtCount">0 / 2000</div>
+  <div class="cmt-prompts">
+    <button type="button" data-prompt="promptLag" data-i18n="promptLag">这个节点卡不卡：</button>
+    <button type="button" data-prompt="promptSuggest" data-i18n="promptSuggest">建议加个功能：</button>
+    <button type="button" data-prompt="promptImprove" data-i18n="promptImprove">改进想法：</button>
+  </div>
+
+  <label class="cmt-attach">
+    <input type="checkbox" id="cmtAttach" />
+    <span data-i18n="cmtAttach">附带本次测试摘要（节点、纯净度、网速，不含 IP）</span>
+  </label>
+
+  <a class="cmt-post" id="cmtPost" href="https://github.com/wwst759/vpn-node-tester/issues/new" target="_blank" rel="noopener" data-i18n="cmtPost">去 GitHub 发表 ↗</a>
+  <div class="cmt-row">
+    <button type="button" class="mini-btn" id="cmtCopy" data-i18n="cmtCopy">复制留言</button>
+    <a class="cmt-all" href="https://github.com/wwst759/vpn-node-tester/issues" target="_blank" rel="noopener" data-i18n="cmtAll">查看全部讨论 ↗</a>
+  </div>
+  <p class="cmt-privacy" data-i18n="cmtPrivacy">公开留言，别发真实 IP、账号密码、订阅链接等隐私。点发表后会打开 GitHub 并预填好，确认无误再提交。</p>
+
+  <div class="cmt-recent-head">
+    <h3 data-i18n="cmtRecent">最近讨论</h3>
+    <button type="button" class="mini-btn" id="cmtRefresh" data-i18n="cmtRefresh">刷新</button>
+  </div>
+  <div id="cmtList" aria-live="polite"></div>
+</aside>
+</div>
 </main>
 <div class="toast" id="toast"></div>
-
 <script>
 (function(){
   "use strict";
   var $ = function(id){ return document.getElementById(id); };
+
+  /* ================= 多语言 ================= */
+  var I18N = {
+  zh:{
+    title:"VPN 节点测试", metaDesc:"挂上 VPN 后一键测试出口 IP、代理标记、节点所在地、IP 纯净度、延迟与网速。",
+    lang:"语言", dialAria:"测速仪表盘，刻度单位 Mbps，最高 5G", ready:"准备就绪", start:"开始测试", testing:"测试中…",
+    dialCap:"全面测试：出口 IP、纯净度、延迟、下载与上传，指针显示实时网速。换一个节点再测一次，就能对比哪个节点更好。",
+    lead:"挂上 VPN、选好节点后点上方<b>「开始测试」</b>；只想看某一项，用下面两个按钮。",
+    statusInit:"打开页面已自动检测出口 IP…", btnQuick:"只测 IP / 纯净度", btnSpeed:"只测网速",
+    heroNote:"所有检测都在你手机浏览器里、走你当前这条连接实测。测速走 Cloudflare 节点，大约消耗 20–60 MB 流量，流量紧张时慎点。",
+    result:"测试结果", waiting:"等待测试完成",
+    resultDesc:"测试完成后，当前连接的 IP 地址、代理状态和出口节点汇总在这里，换节点重测会自动更新。",
+    ipAddr:"IP 地址", proxy:"代理", node:"节点", detecting:"检测中…", gettingIp:"正在获取出口地址",
+    queryingProxy:"正在查询代理 / VPN 标记", identifying:"正在识别出口所在地与运营商",
+    exit:"出口节点", exitDesc:"网站看到的你，就是这个 IP。位置和运营商对不对得上你选的节点，一眼能看出来。",
+    ispOrg:"运营商 / 组织", v4exit:"IPv4 出口", v6exit:"IPv6 出口", cfPop:"Cloudflare 接入点", ipTz:"IP 所在时区", copyIp:"复制出口 IP",
+    purity:"IP 纯净度", purityTag:"多库交叉参考分",
+    purityDesc:"分数越高越像普通家庭宽带，越不容易被网站弹验证码、限流或封号。下面每一项扣分都写明了来源；这不是 ping0 / Scamalytics 的官方风控值，要深查点最下面两个链接。",
+    waitTest:"等待检测", queryingDbs:"正在查询多个 IP 数据库…",
+    ping0:"ping0 深查：风控值 / 原生 IP ↗", scam:"Scamalytics 深查：欺诈分 ↗",
+    speed:"网速", speedTag:"Cloudflare 测速点",
+    speedDesc:"延迟越低、抖动越小，刷视频和聊天越跟手；下载决定看视频清不清，上传影响发图发视频。",
+    ping:"延迟 Ping", jitter:"抖动", down:"下载", up:"上传", ms:"毫秒 ms", lat:"延迟",
+    speedIdle:"还没测速，点上方「开始测试」或「只测网速」。",
+    sites:"常用站点连通性", sitesDesc:"从你当前节点直接连这些站点，显示连上要多久。连不上的会标红——多半是这个节点被封或线路不通。",
+    leak:"泄漏检查", leakDesc:"看看有没有绕过 VPN 暴露真实地址的口子。", rtc:"WebRTC 泄漏", v6t:"IPv6 出口", tzt:"时区一致性",
+    hist:"节点对比记录", histTag:"本页内保存，刷新清空",
+    histDesc:"每次「开始测试」完成会自动记一条。换节点测几次，横向比纯净度、延迟和网速，挑最好的那个。",
+    histEmpty:"还没有记录。先跑一次全面测试。", addRec:"把当前结果加入对比", copyReport:"复制对比报告", clearRec:"清空记录",
+    footer:"数据来源：出口与类型判定 ipwho.is / IPinfo，代理标记 IPinfo Blackbox 与 FreeIPAPI，接入点与测速 Cloudflare（speed.cloudflare.com）。纯净度为本页按上述信号汇总的参考分，各家数据库口径不同，重要账号登录前建议再用 ping0、Scamalytics 交叉确认。<br><br>免责声明：此为 AI 制作。本页所有检测结果仅供参考，不保证准确性、完整性或实时性，也不构成任何专业建议；因使用本页或依据检测结果作出决定而产生的后果，由使用者自行承担。请遵守所在地法律法规及相关服务条款。",
+    statusQuick:"正在检测出口 IP 和纯净度…", statusQuickDone:"出口与纯净度检测完成 · {time}",
+    statusFail:"检测失败：{msg}。确认 VPN 已连上、网络通畅后重试。", errNoIp:"拿不到出口 IP，检查 VPN 是否连上",
+    errSpeedPoint:"连不上测速点", errDown:"下载测速失败", errUp:"上传测速失败",
+    phaseIp:"正在检测出口 IP…", phaseIpFail:"出口检测失败，换个节点重试", phaseLatency:"测延迟中…",
+    phaseDown:"下载中…", phaseDownDone:"下载完成，准备测上传…", phaseUp:"上传中…",
+    phaseDownResult:"下载结果 · 上传 {v} Mbps", phaseSpeedFail:"测速失败，换个节点重试",
+    resultTesting:"测试中…", resultFailed:"测试失败", notMeasured:"未测出",
+    noIpRetry:"拿不到出口 IP，确认 VPN 已连上后重试", cannotJudge:"无法判定",
+    proxyNoQuery:"出口 IP 未测出，代理状态无从查询", switchRetry:"换个节点再测一次",
+    measuredAt:"{time} 测完", measuredSuffix:"{time} 测", querying:"查询中…",
+    unknown:"未知", ispUnknown:"运营商未知", locUnknown:"位置未知", noV4:"无（纯 IPv6 出口）", none:"无",
+    airport:"{code} 机场代码", dual:"双栈", dualExit:"双栈出口", ipAsAbove:"出口地址如上", cfPopShort:"Cloudflare 接入点 {code}",
+    type_hosting:"机房 / 托管 IP", type_business:"商业宽带", type_isp:"运营商宽带", type_residential:"住宅宽带",
+    type_education:"教育网", type_government:"政务网", typeUnknown:"类型未知",
+    proxyFlagged:"已被标记为代理 / VPN", proxyClean:"未被标记为代理", proxyPartial:"未被已知库标记", proxyUnknown:"代理状态无法判定",
+    srcIpinfo:"IPinfo 已标记", srcFree:"FreeIPAPI 已标记", bothClean:"IPinfo 与 FreeIPAPI 均未标记",
+    partialDetail:"部分代理库查询失败，结果供参考", unknownDetail:"代理库查询失败，换个节点或稍后重测",
+    sigType:"IP 类型", sigProxy:"代理 / VPN 标记", sigPublic:"公开代理库", sigHost:"主机名", sigTz:"时区一致性",
+    td_hosting:"机房 / 托管（数据中心）— 机场节点大多是这类，网站风控更严", td_business:"商业宽带 — 比机房好，次于家庭宽带",
+    td_isp:"运营商宽带 — 接近家庭宽带待遇", td_residential:"住宅宽带 — 最像普通用户", td_education:"教育网", td_government:"政务网",
+    typeUnlabeled:"数据库未标注类型（ipwho.is）",
+    blackY:"已被 IPinfo 标记为代理 / VPN / 机房地址", blackN:"未被 IPinfo 标记", queryFail:"查询失败，不计分",
+    freeY:"FreeIPAPI 判定为代理 IP", freeN:"FreeIPAPI 未判定为代理",
+    hostBad:"{host}（含 vpn/proxy 字样，一眼像代理）", hostNone:"无反向解析记录",
+    tzSame:"浏览器时区与 IP 时区一致（{tz}）", tzDiff:"浏览器 {a} ≠ IP {b}，风控容易识破挂了代理",
+    verdict85:"很纯净", verdict70:"较纯净", verdict50:"一般 · 机房常见", verdict30:"风险偏高", verdict0:"很脏，慎用",
+    siteFail:"连不上",
+    leakFail:"出口检测失败，无法判定。",
+    leakDual:'<span class="warn">注意</span>：IPv4 和 IPv6 都有出口（双栈）。如果 VPN 只代理了 IPv4，IPv6 可能绕过 VPN 直连——对比上面两个地址的归属地，不一致就是泄漏。',
+    leakV6Only:"当前只有 IPv6 出口，流量走 IPv6。",
+    leakV6None:'<span class="ok">正常</span>：没有 IPv6 出口，不存在 IPv6 绕过 VPN 的问题。',
+    leakTzSame:'<span class="ok">一致</span>：浏览器时区与 IP 时区都是 {tz}。',
+    leakTzDiff:'<span class="warn">不一致</span>：浏览器时区 {a}，IP 时区 {b}。网站能看出你不在 IP 所在地；介意的话把手机时区改成节点所在地，或用能改时区的浏览器。',
+    leakCannot:"无法判定。",
+    rtcUnsupported:"此浏览器不支持 WebRTC 检测。", rtcInitFail:"WebRTC 初始化失败，无法检测。",
+    rtcLeak:'<span class="bad">疑似泄漏</span>：WebRTC 暴露了另一个公网地址 {ips}，与出口 IP 不一致，可能是真实 IP。',
+    rtcOk:'<span class="ok">正常</span>：WebRTC 看到的公网地址与出口 IP 一致（{ips}）。',
+    rtcNone:"未收集到 WebRTC 公网候选地址（可能被浏览器或 VPN 拦截，通常是好事）。",
+    rtcLocal:" 本地局域网地址：{ips}。", rtcMdns:" 本地地址已被浏览器用 mDNS 掩盖。",
+    speedPrep:"准备测速…", speedLatProg:"测延迟中… {i}/{n}",
+    speedDownProg:"测下载中… 当前约 {v} Mbps", speedUpProg:"测上传中… 当前约 {v} Mbps",
+    speedDownStart:"测下载中…", speedUpStart:"测上传中…",
+    speedDone:"测速完成。延迟 {ping} ms · 下载 {down} Mbps · 上传 {up} Mbps",
+    speedInterrupted:"测速中断：{msg}。节点可能不通或限速，换个节点重试。",
+    statusSpeeding:"正在测速…", statusSpeedDone:"测速完成 · {time}", statusSpeedFail:"测速失败，换个节点重试。",
+    statusFullDone:"全面测试完成，已记入对比 · {time}", statusFullFail:"测试未完成，看上面哪一步失败，换节点重试。",
+    toastFullDone:"全面测试完成，已记入对比记录",
+    recNoIp:"先测出出口 IP 再记录", recAdded:"已加入对比记录", recCleared:"对比记录已清空",
+    recEmptyToast:"还没有对比记录", ipCopied:"出口 IP 已复制", ipNotYet:"还没测出出口 IP",
+    copyFail:"复制失败，长按手动复制", reportCopied:"对比报告已复制", reportTitle:"VPN 节点对比（{time}）",
+    recProxy:"代理：{v}", recNode:"节点：{v}", recPurity:"纯净度 {v}", recNoSpeed:"未测速",
+    recSpeed:"延迟 {ping} ms · ↓{down} Mbps · ↑{up} Mbps", proxyUnjudged:"代理未判定",
+    exitFail:"检测失败", sigFailName:"查询失败", sigFailVal:"连不上检测接口，多半是节点不通或被墙，换个节点再测。"
+  },
+  "zh-TW":{
+    title:"VPN 節點測試", metaDesc:"掛上 VPN 後一鍵測試出口 IP、代理標記、節點所在地、IP 純淨度、延遲與網速。",
+    lang:"語言", dialAria:"測速儀表盤，刻度單位 Mbps，最高 5G", ready:"準備就緒", start:"開始測試", testing:"測試中…",
+    dialCap:"全面測試：出口 IP、純淨度、延遲、下載與上傳，指針顯示即時網速。換一個節點再測一次，就能對比哪個節點更好。",
+    lead:"掛上 VPN、選好節點後點上方<b>「開始測試」</b>；只想看某一項，用下面兩個按鈕。",
+    statusInit:"打開頁面已自動檢測出口 IP…", btnQuick:"只測 IP / 純淨度", btnSpeed:"只測網速",
+    heroNote:"所有檢測都在你手機瀏覽器裡、走你當前這條連線實測。測速走 Cloudflare 節點，大約消耗 20–60 MB 流量，流量緊張時慎點。",
+    result:"測試結果", waiting:"等待測試完成",
+    resultDesc:"測試完成後，當前連線的 IP 位址、代理狀態和出口節點彙總在這裡，換節點重測會自動更新。",
+    ipAddr:"IP 位址", proxy:"代理", node:"節點", detecting:"檢測中…", gettingIp:"正在取得出口位址",
+    queryingProxy:"正在查詢代理 / VPN 標記", identifying:"正在識別出口所在地與電信商",
+    exit:"出口節點", exitDesc:"網站看到的你，就是這個 IP。位置和電信商對不對得上你選的節點，一眼能看出來。",
+    ispOrg:"電信商 / 組織", v4exit:"IPv4 出口", v6exit:"IPv6 出口", cfPop:"Cloudflare 接入點", ipTz:"IP 所在時區", copyIp:"複製出口 IP",
+    purity:"IP 純淨度", purityTag:"多庫交叉參考分",
+    purityDesc:"分數越高越像普通家用寬頻，越不容易被網站彈驗證碼、限流或封號。下面每一項扣分都寫明了來源；這不是 ping0 / Scamalytics 的官方風控值，要深查點最下面兩個連結。",
+    waitTest:"等待檢測", queryingDbs:"正在查詢多個 IP 資料庫…",
+    ping0:"ping0 深查：風控值 / 原生 IP ↗", scam:"Scamalytics 深查：詐欺分 ↗",
+    speed:"網速", speedTag:"Cloudflare 測速點",
+    speedDesc:"延遲越低、抖動越小，刷影片和聊天越跟手；下載決定看影片清不清，上傳影響傳圖傳影片。",
+    ping:"延遲 Ping", jitter:"抖動", down:"下載", up:"上傳", ms:"毫秒 ms", lat:"延遲",
+    speedIdle:"還沒測速，點上方「開始測試」或「只測網速」。",
+    sites:"常用網站連通性", sitesDesc:"從你當前節點直接連這些網站，顯示連上要多久。連不上的會標紅——多半是這個節點被封或線路不通。",
+    leak:"洩漏檢查", leakDesc:"看看有沒有繞過 VPN 暴露真實位址的口子。", rtc:"WebRTC 洩漏", v6t:"IPv6 出口", tzt:"時區一致性",
+    hist:"節點對比記錄", histTag:"本頁內保存，重新整理清空",
+    histDesc:"每次「開始測試」完成會自動記一條。換節點測幾次，橫向比純淨度、延遲和網速，挑最好的那個。",
+    histEmpty:"還沒有記錄。先跑一次全面測試。", addRec:"把當前結果加入對比", copyReport:"複製對比報告", clearRec:"清空記錄",
+    footer:"資料來源：出口與類型判定 ipwho.is / IPinfo，代理標記 IPinfo Blackbox 與 FreeIPAPI，接入點與測速 Cloudflare（speed.cloudflare.com）。純淨度為本頁按上述訊號彙總的參考分，各家資料庫口徑不同，重要帳號登入前建議再用 ping0、Scamalytics 交叉確認。<br><br>免責聲明：此為 AI 製作。本頁所有檢測結果僅供參考，不保證準確性、完整性或即時性，也不構成任何專業建議；因使用本頁或依據檢測結果作出決定而產生的後果，由使用者自行承擔。請遵守所在地法律法規及相關服務條款。",
+    statusQuick:"正在檢測出口 IP 和純淨度…", statusQuickDone:"出口與純淨度檢測完成 · {time}",
+    statusFail:"檢測失敗：{msg}。確認 VPN 已連上、網路通暢後重試。", errNoIp:"拿不到出口 IP，檢查 VPN 是否連上",
+    errSpeedPoint:"連不上測速點", errDown:"下載測速失敗", errUp:"上傳測速失敗",
+    phaseIp:"正在檢測出口 IP…", phaseIpFail:"出口檢測失敗，換個節點重試", phaseLatency:"測延遲中…",
+    phaseDown:"下載中…", phaseDownDone:"下載完成，準備測上傳…", phaseUp:"上傳中…",
+    phaseDownResult:"下載結果 · 上傳 {v} Mbps", phaseSpeedFail:"測速失敗，換個節點重試",
+    resultTesting:"測試中…", resultFailed:"測試失敗", notMeasured:"未測出",
+    noIpRetry:"拿不到出口 IP，確認 VPN 已連上後重試", cannotJudge:"無法判定",
+    proxyNoQuery:"出口 IP 未測出，代理狀態無從查詢", switchRetry:"換個節點再測一次",
+    measuredAt:"{time} 測完", measuredSuffix:"{time} 測", querying:"查詢中…",
+    unknown:"未知", ispUnknown:"電信商未知", locUnknown:"位置未知", noV4:"無（純 IPv6 出口）", none:"無",
+    airport:"{code} 機場代碼", dual:"雙棧", dualExit:"雙棧出口", ipAsAbove:"出口位址如上", cfPopShort:"Cloudflare 接入點 {code}",
+    type_hosting:"機房 / 託管 IP", type_business:"商業寬頻", type_isp:"電信商寬頻", type_residential:"住宅寬頻",
+    type_education:"教育網", type_government:"政務網", typeUnknown:"類型未知",
+    proxyFlagged:"已被標記為代理 / VPN", proxyClean:"未被標記為代理", proxyPartial:"未被已知庫標記", proxyUnknown:"代理狀態無法判定",
+    srcIpinfo:"IPinfo 已標記", srcFree:"FreeIPAPI 已標記", bothClean:"IPinfo 與 FreeIPAPI 均未標記",
+    partialDetail:"部分代理庫查詢失敗，結果供參考", unknownDetail:"代理庫查詢失敗，換個節點或稍後重測",
+    sigType:"IP 類型", sigProxy:"代理 / VPN 標記", sigPublic:"公開代理庫", sigHost:"主機名", sigTz:"時區一致性",
+    td_hosting:"機房 / 託管（資料中心）— 機場節點大多是這類，網站風控更嚴", td_business:"商業寬頻 — 比機房好，次於家用寬頻",
+    td_isp:"電信商寬頻 — 接近家用寬頻待遇", td_residential:"住宅寬頻 — 最像普通用戶", td_education:"教育網", td_government:"政務網",
+    typeUnlabeled:"資料庫未標註類型（ipwho.is）",
+    blackY:"已被 IPinfo 標記為代理 / VPN / 機房位址", blackN:"未被 IPinfo 標記", queryFail:"查詢失敗，不計分",
+    freeY:"FreeIPAPI 判定為代理 IP", freeN:"FreeIPAPI 未判定為代理",
+    hostBad:"{host}（含 vpn/proxy 字樣，一眼像代理）", hostNone:"無反向解析記錄",
+    tzSame:"瀏覽器時區與 IP 時區一致（{tz}）", tzDiff:"瀏覽器 {a} ≠ IP {b}，風控容易識破掛了代理",
+    verdict85:"很純淨", verdict70:"較純淨", verdict50:"一般 · 機房常見", verdict30:"風險偏高", verdict0:"很髒，慎用",
+    siteFail:"連不上",
+    leakFail:"出口檢測失敗，無法判定。",
+    leakDual:'<span class="warn">注意</span>：IPv4 和 IPv6 都有出口（雙棧）。如果 VPN 只代理了 IPv4，IPv6 可能繞過 VPN 直連——對比上面兩個位址的歸屬地，不一致就是洩漏。',
+    leakV6Only:"當前只有 IPv6 出口，流量走 IPv6。",
+    leakV6None:'<span class="ok">正常</span>：沒有 IPv6 出口，不存在 IPv6 繞過 VPN 的問題。',
+    leakTzSame:'<span class="ok">一致</span>：瀏覽器時區與 IP 時區都是 {tz}。',
+    leakTzDiff:'<span class="warn">不一致</span>：瀏覽器時區 {a}，IP 時區 {b}。網站能看出你不在 IP 所在地；介意的話把手機時區改成節點所在地，或用能改時區的瀏覽器。',
+    leakCannot:"無法判定。",
+    rtcUnsupported:"此瀏覽器不支援 WebRTC 檢測。", rtcInitFail:"WebRTC 初始化失敗，無法檢測。",
+    rtcLeak:'<span class="bad">疑似洩漏</span>：WebRTC 暴露了另一個公網位址 {ips}，與出口 IP 不一致，可能是真實 IP。',
+    rtcOk:'<span class="ok">正常</span>：WebRTC 看到的公網位址與出口 IP 一致（{ips}）。',
+    rtcNone:"未收集到 WebRTC 公網候選位址（可能被瀏覽器或 VPN 攔截，通常是好事）。",
+    rtcLocal:" 本地區域網路位址：{ips}。", rtcMdns:" 本地位址已被瀏覽器用 mDNS 掩蓋。",
+    speedPrep:"準備測速…", speedLatProg:"測延遲中… {i}/{n}",
+    speedDownProg:"測下載中… 當前約 {v} Mbps", speedUpProg:"測上傳中… 當前約 {v} Mbps",
+    speedDownStart:"測下載中…", speedUpStart:"測上傳中…",
+    speedDone:"測速完成。延遲 {ping} ms · 下載 {down} Mbps · 上傳 {up} Mbps",
+    speedInterrupted:"測速中斷：{msg}。節點可能不通或限速，換個節點重試。",
+    statusSpeeding:"正在測速…", statusSpeedDone:"測速完成 · {time}", statusSpeedFail:"測速失敗，換個節點重試。",
+    statusFullDone:"全面測試完成，已記入對比 · {time}", statusFullFail:"測試未完成，看上面哪一步失敗，換節點重試。",
+    toastFullDone:"全面測試完成，已記入對比記錄",
+    recNoIp:"先測出出口 IP 再記錄", recAdded:"已加入對比記錄", recCleared:"對比記錄已清空",
+    recEmptyToast:"還沒有對比記錄", ipCopied:"出口 IP 已複製", ipNotYet:"還沒測出出口 IP",
+    copyFail:"複製失敗，長按手動複製", reportCopied:"對比報告已複製", reportTitle:"VPN 節點對比（{time}）",
+    recProxy:"代理：{v}", recNode:"節點：{v}", recPurity:"純淨度 {v}", recNoSpeed:"未測速",
+    recSpeed:"延遲 {ping} ms · ↓{down} Mbps · ↑{up} Mbps", proxyUnjudged:"代理未判定",
+    exitFail:"檢測失敗", sigFailName:"查詢失敗", sigFailVal:"連不上檢測介面，多半是節點不通或被牆，換個節點再測。"
+  },
+  en:{
+    title:"VPN Node Test", metaDesc:"One-tap test of your VPN exit IP, proxy flags, node location, IP purity, latency and speed.",
+    lang:"Language", dialAria:"Speed gauge, scale in Mbps, up to 5G", ready:"Ready", start:"Start Test", testing:"Testing…",
+    dialCap:"Full test: exit IP, purity, latency, download and upload, with the needle showing live speed. Switch nodes and test again to compare.",
+    lead:"Connect your VPN, pick a node, then tap <b>Start Test</b> above. Use the two buttons below to test just one thing.",
+    statusInit:"Checking your exit IP automatically…", btnQuick:"IP / Purity Only", btnSpeed:"Speed Only",
+    heroNote:"All checks run in your phone browser over your current connection. The speed test uses Cloudflare and transfers roughly 20–60 MB — skip it if data is tight.",
+    result:"Test Result", waiting:"Waiting for test",
+    resultDesc:"When the test finishes, your current IP address, proxy status and exit node are summarized here. Switch nodes and retest to update.",
+    ipAddr:"IP Address", proxy:"Proxy", node:"Node", detecting:"Checking…", gettingIp:"Getting exit address",
+    queryingProxy:"Checking proxy / VPN flags", identifying:"Identifying exit location and ISP",
+    exit:"Exit Node", exitDesc:"This is the IP websites see. Check at a glance whether the location and ISP match the node you picked.",
+    ispOrg:"ISP / Organization", v4exit:"IPv4 Exit", v6exit:"IPv6 Exit", cfPop:"Cloudflare PoP", ipTz:"IP Time Zone", copyIp:"Copy Exit IP",
+    purity:"IP Purity", purityTag:"Cross-database reference score",
+    purityDesc:"Higher means more like ordinary home broadband — fewer captchas, rate limits and bans. Every deduction below names its source. This is not an official ping0 / Scamalytics risk score; use the two links below for a deeper check.",
+    waitTest:"Waiting", queryingDbs:"Querying several IP databases…",
+    ping0:"ping0 deep check: risk score / native IP ↗", scam:"Scamalytics deep check: fraud score ↗",
+    speed:"Speed", speedTag:"Cloudflare speed point",
+    speedDesc:"Lower latency and jitter mean snappier video and chat. Download decides video quality; upload affects sending photos and videos.",
+    ping:"Ping", jitter:"Jitter", down:"Download", up:"Upload", ms:"milliseconds", lat:"Latency",
+    speedIdle:"No speed test yet. Tap Start Test or Speed Only above.",
+    sites:"Site Connectivity", sitesDesc:"Connects to these sites directly from your current node and shows how long it takes. Red means unreachable — the node is likely blocked or the route is down.",
+    leak:"Leak Check", leakDesc:"Looks for ways your real address could bypass the VPN.", rtc:"WebRTC Leak", v6t:"IPv6 Exit", tzt:"Time Zone Match",
+    hist:"Node Comparison", histTag:"Kept on this page, cleared on refresh",
+    histDesc:"Each completed full test is recorded automatically. Test a few nodes and compare purity, latency and speed to pick the best.",
+    histEmpty:"No records yet. Run a full test first.", addRec:"Add Current Result", copyReport:"Copy Report", clearRec:"Clear Records",
+    footer:"Sources: exit and type from ipwho.is / IPinfo, proxy flags from IPinfo Blackbox and FreeIPAPI, PoP and speed from Cloudflare (speed.cloudflare.com). Purity is a reference score combining the signals above; databases differ, so cross-check with ping0 and Scamalytics before logging into important accounts.<br><br>Disclaimer: Made by AI. All results on this page are for reference only, with no guarantee of accuracy, completeness or timeliness, and are not professional advice. You bear the consequences of using this page or acting on its results. Please follow local laws and the relevant terms of service.",
+    statusQuick:"Checking exit IP and purity…", statusQuickDone:"Exit and purity check complete · {time}",
+    statusFail:"Check failed: {msg}. Make sure the VPN is connected and the network works, then retry.", errNoIp:"Could not get exit IP — check the VPN connection",
+    errSpeedPoint:"Cannot reach the speed test point", errDown:"Download test failed", errUp:"Upload test failed",
+    phaseIp:"Checking exit IP…", phaseIpFail:"Exit check failed — try another node", phaseLatency:"Measuring latency…",
+    phaseDown:"Downloading…", phaseDownDone:"Download done, preparing upload…", phaseUp:"Uploading…",
+    phaseDownResult:"Download result · Upload {v} Mbps", phaseSpeedFail:"Speed test failed — try another node",
+    resultTesting:"Testing…", resultFailed:"Test failed", notMeasured:"Not detected",
+    noIpRetry:"Could not get exit IP. Confirm the VPN is connected and retry", cannotJudge:"Unknown",
+    proxyNoQuery:"No exit IP, so proxy status cannot be checked", switchRetry:"Switch nodes and test again",
+    measuredAt:"Done at {time}", measuredSuffix:"At {time}", querying:"Checking…",
+    unknown:"Unknown", ispUnknown:"ISP unknown", locUnknown:"Location unknown", noV4:"None (IPv6-only exit)", none:"None",
+    airport:"{code} airport code", dual:"Dual stack", dualExit:"Dual-stack exit", ipAsAbove:"Exit address above", cfPopShort:"Cloudflare PoP {code}",
+    type_hosting:"Datacenter / Hosting IP", type_business:"Business broadband", type_isp:"ISP broadband", type_residential:"Residential broadband",
+    type_education:"Education network", type_government:"Government network", typeUnknown:"Type unknown",
+    proxyFlagged:"Flagged as proxy / VPN", proxyClean:"Not flagged as proxy", proxyPartial:"Not flagged by known lists", proxyUnknown:"Proxy status unknown",
+    srcIpinfo:"flagged by IPinfo", srcFree:"flagged by FreeIPAPI", bothClean:"Not flagged by IPinfo or FreeIPAPI",
+    partialDetail:"Some proxy lists failed to load; treat as reference", unknownDetail:"Proxy lists failed to load; switch nodes or retry later",
+    sigType:"IP Type", sigProxy:"Proxy / VPN Flag", sigPublic:"Public Proxy List", sigHost:"Hostname", sigTz:"Time Zone Match",
+    td_hosting:"Datacenter / hosting — most VPN nodes are this type; sites apply stricter risk checks", td_business:"Business broadband — better than datacenter, below home broadband",
+    td_isp:"ISP broadband — close to home broadband treatment", td_residential:"Residential broadband — most like an ordinary user", td_education:"Education network", td_government:"Government network",
+    typeUnlabeled:"Type not labeled by database (ipwho.is)",
+    blackY:"Flagged by IPinfo as proxy / VPN / datacenter", blackN:"Not flagged by IPinfo", queryFail:"Query failed, not scored",
+    freeY:"FreeIPAPI judges this a proxy IP", freeN:"FreeIPAPI does not judge this a proxy",
+    hostBad:"{host} (contains vpn/proxy — obviously a proxy)", hostNone:"No reverse DNS record",
+    tzSame:"Browser time zone matches IP time zone ({tz})", tzDiff:"Browser {a} ≠ IP {b} — risk systems can spot the proxy",
+    verdict85:"Very clean", verdict70:"Fairly clean", verdict50:"Average · typical datacenter", verdict30:"Elevated risk", verdict0:"Very dirty, avoid",
+    siteFail:"Unreachable",
+    leakFail:"Exit check failed; cannot judge.",
+    leakDual:'<span class="warn">Note</span>: Both IPv4 and IPv6 exits exist (dual stack). If the VPN only proxies IPv4, IPv6 may bypass it — compare the locations of the two addresses above; a mismatch means a leak.',
+    leakV6Only:"Only an IPv6 exit; traffic goes over IPv6.",
+    leakV6None:'<span class="ok">OK</span>: No IPv6 exit, so IPv6 cannot bypass the VPN.',
+    leakTzSame:'<span class="ok">Match</span>: Browser and IP time zones are both {tz}.',
+    leakTzDiff:'<span class="warn">Mismatch</span>: Browser time zone {a}, IP time zone {b}. Sites can tell you are not where the IP is; if that matters, set your phone time zone to the node location or use a browser that can change it.',
+    leakCannot:"Cannot judge.",
+    rtcUnsupported:"This browser does not support WebRTC checks.", rtcInitFail:"WebRTC failed to initialize; cannot check.",
+    rtcLeak:'<span class="bad">Possible leak</span>: WebRTC exposed another public address {ips}, different from the exit IP — it may be your real IP.',
+    rtcOk:'<span class="ok">OK</span>: The public address WebRTC sees matches the exit IP ({ips}).',
+    rtcNone:"No WebRTC public candidate collected (possibly blocked by the browser or VPN, usually a good thing).",
+    rtcLocal:" Local network address: {ips}.", rtcMdns:" Local address is masked by the browser via mDNS.",
+    speedPrep:"Preparing speed test…", speedLatProg:"Measuring latency… {i}/{n}",
+    speedDownProg:"Measuring download… about {v} Mbps", speedUpProg:"Measuring upload… about {v} Mbps",
+    speedDownStart:"Measuring download…", speedUpStart:"Measuring upload…",
+    speedDone:"Speed test complete. Latency {ping} ms · Download {down} Mbps · Upload {up} Mbps",
+    speedInterrupted:"Speed test interrupted: {msg}. The node may be down or throttled; try another node.",
+    statusSpeeding:"Testing speed…", statusSpeedDone:"Speed test complete · {time}", statusSpeedFail:"Speed test failed; try another node.",
+    statusFullDone:"Full test complete, saved to comparison · {time}", statusFullFail:"Test incomplete — see which step failed above and try another node.",
+    toastFullDone:"Full test complete, saved to comparison",
+    recNoIp:"Get an exit IP before recording", recAdded:"Added to comparison", recCleared:"Comparison cleared",
+    recEmptyToast:"No comparison records yet", ipCopied:"Exit IP copied", ipNotYet:"No exit IP yet",
+    copyFail:"Copy failed — long-press to copy manually", reportCopied:"Report copied", reportTitle:"VPN node comparison ({time})",
+    recProxy:"Proxy: {v}", recNode:"Node: {v}", recPurity:"Purity {v}", recNoSpeed:"No speed test",
+    recSpeed:"Latency {ping} ms · ↓{down} Mbps · ↑{up} Mbps", proxyUnjudged:"Proxy not judged",
+    exitFail:"Check failed", sigFailName:"Query failed", sigFailVal:"Cannot reach the check APIs — the node is likely down or blocked. Try another node."
+  },
+  ja:{
+    title:"VPN ノードテスト", metaDesc:"VPN 接続後に出口 IP、プロキシ判定、ノード所在地、IP 純度、遅延と速度をワンタップでテスト。",
+    lang:"言語", dialAria:"速度ゲージ、目盛りは Mbps、最大 5G", ready:"準備完了", start:"テスト開始", testing:"テスト中…",
+    dialCap:"フルテスト：出口 IP、純度、遅延、ダウンロードとアップロード。針がリアルタイム速度を表示します。ノードを替えて再テストすると比較できます。",
+    lead:"VPN を接続してノードを選び、上の<b>「テスト開始」</b>をタップ。項目別に測る場合は下の2つのボタンを使ってください。",
+    statusInit:"出口 IP を自動チェック中…", btnQuick:"IP / 純度のみ", btnSpeed:"速度のみ",
+    heroNote:"すべてのチェックはスマホのブラウザで現在の接続を使って実測します。速度テストは Cloudflare 経由で約 20–60 MB 通信します。データ容量が少ない場合はご注意ください。",
+    result:"テスト結果", waiting:"テスト待ち",
+    resultDesc:"テスト完了後、現在の IP アドレス、プロキシ状態、出口ノードがここに表示されます。ノードを替えて再テストすると更新されます。",
+    ipAddr:"IP アドレス", proxy:"プロキシ", node:"ノード", detecting:"チェック中…", gettingIp:"出口アドレスを取得中",
+    queryingProxy:"プロキシ / VPN 判定を確認中", identifying:"出口所在地と ISP を識別中",
+    exit:"出口ノード", exitDesc:"ウェブサイトから見えるあなたがこの IP です。所在地と ISP が選んだノードと合っているか一目で分かります。",
+    ispOrg:"ISP / 組織", v4exit:"IPv4 出口", v6exit:"IPv6 出口", cfPop:"Cloudflare 接続拠点", ipTz:"IP のタイムゾーン", copyIp:"出口 IP をコピー",
+    purity:"IP 純度", purityTag:"複数データベースの参考スコア",
+    purityDesc:"スコアが高いほど一般家庭の回線に近く、認証コードや制限、BAN を受けにくくなります。各減点には出典を明記しています。ping0 / Scamalytics の公式リスク値ではないため、詳しく調べる場合は下の2つのリンクを使ってください。",
+    waitTest:"待機中", queryingDbs:"複数の IP データベースを照会中…",
+    ping0:"ping0 詳細：リスク値 / ネイティブ IP ↗", scam:"Scamalytics 詳細：不正スコア ↗",
+    speed:"速度", speedTag:"Cloudflare 測定拠点",
+    speedDesc:"遅延とジッターが小さいほど動画やチャットが快適です。ダウンロードは動画画質、アップロードは写真や動画の送信に影響します。",
+    ping:"Ping", jitter:"ジッター", down:"ダウンロード", up:"アップロード", ms:"ミリ秒", lat:"遅延",
+    speedIdle:"まだ速度テストをしていません。上の「テスト開始」か「速度のみ」をタップしてください。",
+    sites:"サイト接続性", sitesDesc:"現在のノードから各サイトへ直接接続し、所要時間を表示します。赤は接続不可で、ノードがブロックされているか経路が切れている可能性があります。",
+    leak:"リークチェック", leakDesc:"VPN を迂回して実アドレスが漏れる経路がないか確認します。", rtc:"WebRTC リーク", v6t:"IPv6 出口", tzt:"タイムゾーン一致",
+    hist:"ノード比較記録", histTag:"このページ内のみ保存、再読み込みで消去",
+    histDesc:"フルテストが完了するたび自動で記録されます。複数のノードを測り、純度・遅延・速度を比較して最適なものを選んでください。",
+    histEmpty:"記録はまだありません。まずフルテストを実行してください。", addRec:"現在の結果を追加", copyReport:"レポートをコピー", clearRec:"記録を消去",
+    footer:"出典：出口と種別は ipwho.is / IPinfo、プロキシ判定は IPinfo Blackbox と FreeIPAPI、接続拠点と速度は Cloudflare（speed.cloudflare.com）。純度は上記シグナルを集計した参考スコアです。データベースごとに基準が異なるため、重要なアカウントへのログイン前には ping0 と Scamalytics でも確認してください。<br><br>免責事項：本ページは AI が制作しました。すべての結果は参考用であり、正確性・完全性・即時性を保証せず、専門的な助言でもありません。本ページの使用や結果に基づく判断の結果は利用者が負います。所在地の法令と関連規約を守ってください。",
+    statusQuick:"出口 IP と純度をチェック中…", statusQuickDone:"出口と純度のチェック完了 · {time}",
+    statusFail:"チェック失敗：{msg}。VPN が接続されネットワークが使えることを確認して再試行してください。", errNoIp:"出口 IP を取得できません。VPN 接続を確認してください",
+    errSpeedPoint:"速度測定拠点に接続できません", errDown:"ダウンロード測定に失敗", errUp:"アップロード測定に失敗",
+    phaseIp:"出口 IP をチェック中…", phaseIpFail:"出口チェック失敗 — 別のノードで再試行", phaseLatency:"遅延を測定中…",
+    phaseDown:"ダウンロード中…", phaseDownDone:"ダウンロード完了、アップロード準備中…", phaseUp:"アップロード中…",
+    phaseDownResult:"ダウンロード結果 · アップロード {v} Mbps", phaseSpeedFail:"速度テスト失敗 — 別のノードで再試行",
+    resultTesting:"テスト中…", resultFailed:"テスト失敗", notMeasured:"未検出",
+    noIpRetry:"出口 IP を取得できません。VPN 接続を確認して再試行してください", cannotJudge:"判定不可",
+    proxyNoQuery:"出口 IP がないためプロキシ状態を確認できません", switchRetry:"ノードを替えて再テストしてください",
+    measuredAt:"{time} 完了", measuredSuffix:"{time} 測定", querying:"照会中…",
+    unknown:"不明", ispUnknown:"ISP 不明", locUnknown:"所在地不明", noV4:"なし（IPv6 のみの出口）", none:"なし",
+    airport:"{code} 空港コード", dual:"デュアルスタック", dualExit:"デュアルスタック出口", ipAsAbove:"出口アドレスは上記の通り", cfPopShort:"Cloudflare 接続拠点 {code}",
+    type_hosting:"データセンター / ホスティング IP", type_business:"法人向け回線", type_isp:"ISP 回線", type_residential:"住宅回線",
+    type_education:"教育ネットワーク", type_government:"政府ネットワーク", typeUnknown:"種別不明",
+    proxyFlagged:"プロキシ / VPN として判定済み", proxyClean:"プロキシとして判定されていません", proxyPartial:"既知リストでは未判定", proxyUnknown:"プロキシ状態は判定不可",
+    srcIpinfo:"IPinfo が判定", srcFree:"FreeIPAPI が判定", bothClean:"IPinfo と FreeIPAPI のいずれも未判定",
+    partialDetail:"一部のプロキシリストを取得できませんでした。参考としてください", unknownDetail:"プロキシリストを取得できませんでした。ノードを替えるか後で再試行してください",
+    sigType:"IP 種別", sigProxy:"プロキシ / VPN 判定", sigPublic:"公開プロキシリスト", sigHost:"ホスト名", sigTz:"タイムゾーン一致",
+    td_hosting:"データセンター / ホスティング — 多くの VPN ノードはこの種別で、サイトのリスク審査が厳しくなります", td_business:"法人向け回線 — データセンターより良く、家庭回線には劣ります",
+    td_isp:"ISP 回線 — 家庭回線に近い扱い", td_residential:"住宅回線 — 一般ユーザーに最も近い", td_education:"教育ネットワーク", td_government:"政府ネットワーク",
+    typeUnlabeled:"データベースに種別の記載なし（ipwho.is）",
+    blackY:"IPinfo がプロキシ / VPN / データセンターとして判定", blackN:"IPinfo では未判定", queryFail:"照会失敗、スコア対象外",
+    freeY:"FreeIPAPI がプロキシ IP と判定", freeN:"FreeIPAPI はプロキシと判定していません",
+    hostBad:"{host}（vpn/proxy を含み、一目でプロキシと分かります）", hostNone:"逆引きレコードなし",
+    tzSame:"ブラウザと IP のタイムゾーンが一致（{tz}）", tzDiff:"ブラウザ {a} ≠ IP {b} — リスク判定でプロキシと見抜かれやすくなります",
+    verdict85:"とてもクリーン", verdict70:"比較的クリーン", verdict50:"普通 · データセンターで一般的", verdict30:"リスク高め", verdict0:"非常に汚い、使用注意",
+    siteFail:"接続不可",
+    leakFail:"出口チェックに失敗したため判定できません。",
+    leakDual:'<span class="warn">注意</span>：IPv4 と IPv6 の両方の出口があります（デュアルスタック）。VPN が IPv4 のみをプロキシする場合、IPv6 が迂回する可能性があります。上の2つのアドレスの所在地を比較し、異なればリークです。',
+    leakV6Only:"IPv6 出口のみで、通信は IPv6 経由です。",
+    leakV6None:'<span class="ok">正常</span>：IPv6 出口がないため、IPv6 が VPN を迂回することはありません。',
+    leakTzSame:'<span class="ok">一致</span>：ブラウザと IP のタイムゾーンはどちらも {tz} です。',
+    leakTzDiff:'<span class="warn">不一致</span>：ブラウザは {a}、IP は {b}。サイトには IP の所在地にいないことが分かります。気になる場合はスマホのタイムゾーンをノード所在地に合わせるか、変更できるブラウザを使ってください。',
+    leakCannot:"判定できません。",
+    rtcUnsupported:"このブラウザは WebRTC チェックに対応していません。", rtcInitFail:"WebRTC の初期化に失敗し、チェックできません。",
+    rtcLeak:'<span class="bad">リークの疑い</span>：WebRTC が出口 IP と異なる別の公開アドレス {ips} を公開しました。実 IP の可能性があります。',
+    rtcOk:'<span class="ok">正常</span>：WebRTC が見る公開アドレスは出口 IP と一致します（{ips}）。',
+    rtcNone:"WebRTC の公開候補アドレスは収集されませんでした（ブラウザや VPN にブロックされている可能性があり、通常は良いことです）。",
+    rtcLocal:" ローカルネットワークアドレス：{ips}。", rtcMdns:" ローカルアドレスはブラウザの mDNS で隠されています。",
+    speedPrep:"速度テスト準備中…", speedLatProg:"遅延を測定中… {i}/{n}",
+    speedDownProg:"ダウンロード測定中… 約 {v} Mbps", speedUpProg:"アップロード測定中… 約 {v} Mbps",
+    speedDownStart:"ダウンロード測定中…", speedUpStart:"アップロード測定中…",
+    speedDone:"速度テスト完了。遅延 {ping} ms · ダウンロード {down} Mbps · アップロード {up} Mbps",
+    speedInterrupted:"速度テストが中断しました：{msg}。ノードが停止または制限されている可能性があります。別のノードで再試行してください。",
+    statusSpeeding:"速度テスト中…", statusSpeedDone:"速度テスト完了 · {time}", statusSpeedFail:"速度テスト失敗。別のノードで再試行してください。",
+    statusFullDone:"フルテスト完了、比較に保存しました · {time}", statusFullFail:"テスト未完了 — 上で失敗した手順を確認し、別のノードで再試行してください。",
+    toastFullDone:"フルテスト完了、比較に保存しました",
+    recNoIp:"記録前に出口 IP を取得してください", recAdded:"比較に追加しました", recCleared:"比較記録を消去しました",
+    recEmptyToast:"比較記録はまだありません", ipCopied:"出口 IP をコピーしました", ipNotYet:"出口 IP はまだありません",
+    copyFail:"コピー失敗 — 長押しで手動コピーしてください", reportCopied:"レポートをコピーしました", reportTitle:"VPN ノード比較（{time}）",
+    recProxy:"プロキシ：{v}", recNode:"ノード：{v}", recPurity:"純度 {v}", recNoSpeed:"速度未測定",
+    recSpeed:"遅延 {ping} ms · ↓{down} Mbps · ↑{up} Mbps", proxyUnjudged:"プロキシ未判定",
+    exitFail:"チェック失敗", sigFailName:"照会失敗", sigFailVal:"チェック用 API に接続できません。ノードが停止またはブロックされている可能性があります。別のノードで再試行してください。"
+  },
+  ko:{
+    title:"VPN 노드 테스트", metaDesc:"VPN 연결 후 출구 IP, 프록시 표시, 노드 위치, IP 순도, 지연 시간과 속도를 한 번에 테스트합니다.",
+    lang:"언어", dialAria:"속도 게이지, 눈금 단위 Mbps, 최대 5G", ready:"준비 완료", start:"테스트 시작", testing:"테스트 중…",
+    dialCap:"전체 테스트: 출구 IP, 순도, 지연 시간, 다운로드와 업로드. 바늘이 실시간 속도를 보여줍니다. 노드를 바꿔 다시 테스트하면 비교할 수 있습니다.",
+    lead:"VPN을 연결하고 노드를 고른 뒤 위의 <b>「테스트 시작」</b>을 누르세요. 한 항목만 보려면 아래 두 버튼을 사용하세요.",
+    statusInit:"출구 IP를 자동으로 확인 중…", btnQuick:"IP / 순도만", btnSpeed:"속도만",
+    heroNote:"모든 검사는 휴대폰 브라우저에서 현재 연결로 실측합니다. 속도 테스트는 Cloudflare를 거치며 약 20–60 MB를 사용하니 데이터가 부족하면 주의하세요.",
+    result:"테스트 결과", waiting:"테스트 대기 중",
+    resultDesc:"테스트가 끝나면 현재 IP 주소, 프록시 상태, 출구 노드가 여기에 요약됩니다. 노드를 바꿔 다시 테스트하면 업데이트됩니다.",
+    ipAddr:"IP 주소", proxy:"프록시", node:"노드", detecting:"확인 중…", gettingIp:"출구 주소를 가져오는 중",
+    queryingProxy:"프록시 / VPN 표시를 확인 중", identifying:"출구 위치와 ISP를 식별 중",
+    exit:"출구 노드", exitDesc:"웹사이트가 보는 당신이 바로 이 IP입니다. 위치와 ISP가 고른 노드와 맞는지 한눈에 볼 수 있습니다.",
+    ispOrg:"ISP / 조직", v4exit:"IPv4 출구", v6exit:"IPv6 출구", cfPop:"Cloudflare 접속 지점", ipTz:"IP 시간대", copyIp:"출구 IP 복사",
+    purity:"IP 순도", purityTag:"여러 데이터베이스 교차 참고 점수",
+    purityDesc:"점수가 높을수록 일반 가정용 회선에 가까워 인증 코드, 속도 제한, 차단을 덜 받습니다. 아래 각 감점에는 출처를 밝혔습니다. ping0 / Scamalytics의 공식 위험 점수가 아니니 자세히 보려면 아래 두 링크를 사용하세요.",
+    waitTest:"대기 중", queryingDbs:"여러 IP 데이터베이스를 조회 중…",
+    ping0:"ping0 상세 확인: 위험 점수 / 네이티브 IP ↗", scam:"Scamalytics 상세 확인: 사기 점수 ↗",
+    speed:"속도", speedTag:"Cloudflare 측정 지점",
+    speedDesc:"지연 시간과 지터가 작을수록 동영상과 채팅이 빠릅니다. 다운로드는 동영상 화질, 업로드는 사진과 동영상 전송에 영향을 줍니다.",
+    ping:"Ping", jitter:"지터", down:"다운로드", up:"업로드", ms:"밀리초", lat:"지연 시간",
+    speedIdle:"아직 속도 테스트를 하지 않았습니다. 위의 「테스트 시작」이나 「속도만」을 누르세요.",
+    sites:"주요 사이트 연결성", sitesDesc:"현재 노드에서 각 사이트에 직접 연결해 걸리는 시간을 보여줍니다. 빨간색은 연결 불가로, 노드가 차단됐거나 경로가 끊겼을 가능성이 큽니다.",
+    leak:"누출 검사", leakDesc:"VPN을 우회해 실제 주소가 드러날 구멍이 있는지 확인합니다.", rtc:"WebRTC 누출", v6t:"IPv6 출구", tzt:"시간대 일치",
+    hist:"노드 비교 기록", histTag:"이 페이지에만 저장, 새로고침 시 삭제",
+    histDesc:"전체 테스트가 끝날 때마다 자동으로 기록됩니다. 노드를 바꿔 몇 번 테스트하고 순도, 지연 시간, 속도를 비교해 가장 좋은 것을 고르세요.",
+    histEmpty:"아직 기록이 없습니다. 먼저 전체 테스트를 실행하세요.", addRec:"현재 결과 추가", copyReport:"보고서 복사", clearRec:"기록 삭제",
+    footer:"출처: 출구와 유형은 ipwho.is / IPinfo, 프록시 표시는 IPinfo Blackbox와 FreeIPAPI, 접속 지점과 속도는 Cloudflare(speed.cloudflare.com). 순도는 위 신호를 합산한 참고 점수이며 데이터베이스마다 기준이 다르니, 중요한 계정에 로그인하기 전에 ping0과 Scamalytics로도 확인하세요.<br><br>면책 조항: 이 페이지는 AI가 제작했습니다. 모든 결과는 참고용이며 정확성, 완전성, 실시간성을 보장하지 않고 전문적인 조언도 아닙니다. 이 페이지 사용이나 결과에 따른 판단의 결과는 사용자가 부담합니다. 현지 법률과 관련 약관을 지키세요.",
+    statusQuick:"출구 IP와 순도를 확인 중…", statusQuickDone:"출구와 순도 확인 완료 · {time}",
+    statusFail:"확인 실패: {msg}. VPN이 연결되고 네트워크가 되는지 확인한 뒤 다시 시도하세요.", errNoIp:"출구 IP를 가져올 수 없습니다. VPN 연결을 확인하세요",
+    errSpeedPoint:"속도 측정 지점에 연결할 수 없습니다", errDown:"다운로드 측정 실패", errUp:"업로드 측정 실패",
+    phaseIp:"출구 IP 확인 중…", phaseIpFail:"출구 확인 실패 — 다른 노드로 다시 시도", phaseLatency:"지연 시간 측정 중…",
+    phaseDown:"다운로드 중…", phaseDownDone:"다운로드 완료, 업로드 준비 중…", phaseUp:"업로드 중…",
+    phaseDownResult:"다운로드 결과 · 업로드 {v} Mbps", phaseSpeedFail:"속도 테스트 실패 — 다른 노드로 다시 시도",
+    resultTesting:"테스트 중…", resultFailed:"테스트 실패", notMeasured:"감지 안 됨",
+    noIpRetry:"출구 IP를 가져올 수 없습니다. VPN 연결을 확인하고 다시 시도하세요", cannotJudge:"판정 불가",
+    proxyNoQuery:"출구 IP가 없어 프록시 상태를 확인할 수 없습니다", switchRetry:"노드를 바꿔 다시 테스트하세요",
+    measuredAt:"{time} 완료", measuredSuffix:"{time} 측정", querying:"조회 중…",
+    unknown:"알 수 없음", ispUnknown:"ISP 알 수 없음", locUnknown:"위치 알 수 없음", noV4:"없음(IPv6 전용 출구)", none:"없음",
+    airport:"{code} 공항 코드", dual:"듀얼 스택", dualExit:"듀얼 스택 출구", ipAsAbove:"출구 주소는 위와 같음", cfPopShort:"Cloudflare 접속 지점 {code}",
+    type_hosting:"데이터센터 / 호스팅 IP", type_business:"기업용 회선", type_isp:"ISP 회선", type_residential:"가정용 회선",
+    type_education:"교육망", type_government:"정부망", typeUnknown:"유형 알 수 없음",
+    proxyFlagged:"프록시 / VPN으로 표시됨", proxyClean:"프록시로 표시되지 않음", proxyPartial:"알려진 목록에서는 표시되지 않음", proxyUnknown:"프록시 상태 판정 불가",
+    srcIpinfo:"IPinfo가 표시", srcFree:"FreeIPAPI가 표시", bothClean:"IPinfo와 FreeIPAPI 모두 표시하지 않음",
+    partialDetail:"일부 프록시 목록을 불러오지 못했습니다. 참고로만 보세요", unknownDetail:"프록시 목록을 불러오지 못했습니다. 노드를 바꾸거나 나중에 다시 시도하세요",
+    sigType:"IP 유형", sigProxy:"프록시 / VPN 표시", sigPublic:"공개 프록시 목록", sigHost:"호스트 이름", sigTz:"시간대 일치",
+    td_hosting:"데이터센터 / 호스팅 — 대부분의 VPN 노드가 이 유형이라 사이트 위험 검사가 더 엄격합니다", td_business:"기업용 회선 — 데이터센터보다 좋고 가정용보다 낮습니다",
+    td_isp:"ISP 회선 — 가정용 회선에 가까운 취급", td_residential:"가정용 회선 — 일반 사용자와 가장 비슷함", td_education:"교육망", td_government:"정부망",
+    typeUnlabeled:"데이터베이스에 유형 표시 없음(ipwho.is)",
+    blackY:"IPinfo가 프록시 / VPN / 데이터센터로 표시", blackN:"IPinfo에서는 표시되지 않음", queryFail:"조회 실패, 점수 미반영",
+    freeY:"FreeIPAPI가 프록시 IP로 판정", freeN:"FreeIPAPI는 프록시로 판정하지 않음",
+    hostBad:"{host}(vpn/proxy 포함, 한눈에 프록시로 보임)", hostNone:"역방향 DNS 기록 없음",
+    tzSame:"브라우저 시간대와 IP 시간대가 일치({tz})", tzDiff:"브라우저 {a} ≠ IP {b} — 위험 시스템이 프록시를 알아차리기 쉽습니다",
+    verdict85:"매우 깨끗함", verdict70:"비교적 깨끗함", verdict50:"보통 · 데이터센터에서 흔함", verdict30:"위험 높음", verdict0:"매우 더러움, 주의",
+    siteFail:"연결 불가",
+    leakFail:"출구 확인에 실패해 판정할 수 없습니다.",
+    leakDual:'<span class="warn">주의</span>: IPv4와 IPv6 출구가 모두 있습니다(듀얼 스택). VPN이 IPv4만 프록시하면 IPv6가 우회할 수 있습니다. 위 두 주소의 위치를 비교해 다르면 누출입니다.',
+    leakV6Only:"IPv6 출구만 있으며 트래픽은 IPv6로 나갑니다.",
+    leakV6None:'<span class="ok">정상</span>: IPv6 출구가 없어 IPv6가 VPN을 우회할 수 없습니다.',
+    leakTzSame:'<span class="ok">일치</span>: 브라우저와 IP 시간대가 모두 {tz}입니다.',
+    leakTzDiff:'<span class="warn">불일치</span>: 브라우저 시간대 {a}, IP 시간대 {b}. 사이트는 당신이 IP 위치에 있지 않음을 알 수 있습니다. 신경 쓰이면 휴대폰 시간대를 노드 위치로 바꾸거나 시간대를 바꿀 수 있는 브라우저를 사용하세요.',
+    leakCannot:"판정할 수 없습니다.",
+    rtcUnsupported:"이 브라우저는 WebRTC 검사를 지원하지 않습니다.", rtcInitFail:"WebRTC 초기화에 실패해 검사할 수 없습니다.",
+    rtcLeak:'<span class="bad">누출 의심</span>: WebRTC가 출구 IP와 다른 또 다른 공인 주소 {ips}를 드러냈습니다. 실제 IP일 수 있습니다.',
+    rtcOk:'<span class="ok">정상</span>: WebRTC가 보는 공인 주소가 출구 IP와 일치합니다({ips}).',
+    rtcNone:"WebRTC 공인 후보 주소를 수집하지 못했습니다(브라우저나 VPN이 차단했을 수 있으며 보통 좋은 신호입니다).",
+    rtcLocal:" 로컬 네트워크 주소: {ips}.", rtcMdns:" 로컬 주소는 브라우저 mDNS로 가려져 있습니다.",
+    speedPrep:"속도 테스트 준비 중…", speedLatProg:"지연 시간 측정 중… {i}/{n}",
+    speedDownProg:"다운로드 측정 중… 약 {v} Mbps", speedUpProg:"업로드 측정 중… 약 {v} Mbps",
+    speedDownStart:"다운로드 측정 중…", speedUpStart:"업로드 측정 중…",
+    speedDone:"속도 테스트 완료. 지연 시간 {ping} ms · 다운로드 {down} Mbps · 업로드 {up} Mbps",
+    speedInterrupted:"속도 테스트 중단: {msg}. 노드가 끊겼거나 제한됐을 수 있습니다. 다른 노드로 다시 시도하세요.",
+    statusSpeeding:"속도 테스트 중…", statusSpeedDone:"속도 테스트 완료 · {time}", statusSpeedFail:"속도 테스트 실패. 다른 노드로 다시 시도하세요.",
+    statusFullDone:"전체 테스트 완료, 비교에 저장됨 · {time}", statusFullFail:"테스트 미완료 — 위에서 실패한 단계를 확인하고 다른 노드로 다시 시도하세요.",
+    toastFullDone:"전체 테스트 완료, 비교에 저장됨",
+    recNoIp:"기록하기 전에 출구 IP를 먼저 확인하세요", recAdded:"비교에 추가됨", recCleared:"비교 기록 삭제됨",
+    recEmptyToast:"아직 비교 기록이 없습니다", ipCopied:"출구 IP 복사됨", ipNotYet:"아직 출구 IP가 없습니다",
+    copyFail:"복사 실패 — 길게 눌러 수동으로 복사하세요", reportCopied:"보고서 복사됨", reportTitle:"VPN 노드 비교({time})",
+    recProxy:"프록시: {v}", recNode:"노드: {v}", recPurity:"순도 {v}", recNoSpeed:"속도 미측정",
+    recSpeed:"지연 시간 {ping} ms · ↓{down} Mbps · ↑{up} Mbps", proxyUnjudged:"프록시 미판정",
+    exitFail:"확인 실패", sigFailName:"조회 실패", sigFailVal:"확인 API에 연결할 수 없습니다. 노드가 끊겼거나 차단됐을 가능성이 큽니다. 다른 노드로 다시 시도하세요."
+  },
+  ru:{
+    title:"Тест VPN-узла", metaDesc:"Проверка выходного IP VPN, меток прокси, расположения узла, чистоты IP, задержки и скорости в одно нажатие.",
+    lang:"Язык", dialAria:"Спидометр, шкала в Мбит/с, до 5G", ready:"Готово", start:"Начать тест", testing:"Тестирование…",
+    dialCap:"Полный тест: выходной IP, чистота, задержка, загрузка и отдача; стрелка показывает скорость в реальном времени. Смените узел и повторите, чтобы сравнить.",
+    lead:"Подключите VPN, выберите узел и нажмите <b>«Начать тест»</b> выше. Чтобы проверить что-то одно, используйте две кнопки ниже.",
+    statusInit:"Автоматическая проверка выходного IP…", btnQuick:"Только IP / чистота", btnSpeed:"Только скорость",
+    heroNote:"Все проверки выполняются в браузере телефона через текущее соединение. Тест скорости идёт через Cloudflare и передаёт примерно 20–60 МБ — пропустите его, если трафик ограничен.",
+    result:"Результат теста", waiting:"Ожидание теста",
+    resultDesc:"После теста здесь появятся текущий IP-адрес, статус прокси и выходной узел. Смените узел и повторите тест для обновления.",
+    ipAddr:"IP-адрес", proxy:"Прокси", node:"Узел", detecting:"Проверка…", gettingIp:"Получение выходного адреса",
+    queryingProxy:"Проверка меток прокси / VPN", identifying:"Определение расположения выхода и провайдера",
+    exit:"Выходной узел", exitDesc:"Именно этот IP видят сайты. Сразу видно, совпадают ли расположение и провайдер с выбранным узлом.",
+    ispOrg:"Провайдер / организация", v4exit:"Выход IPv4", v6exit:"Выход IPv6", cfPop:"Точка Cloudflare", ipTz:"Часовой пояс IP", copyIp:"Копировать выходной IP",
+    purity:"Чистота IP", purityTag:"Справочный балл по нескольким базам",
+    purityDesc:"Чем выше балл, тем больше IP похож на обычное домашнее подключение — меньше капч, ограничений и блокировок. У каждого вычета ниже указан источник. Это не официальный риск-балл ping0 / Scamalytics; для глубокой проверки используйте две ссылки ниже.",
+    waitTest:"Ожидание", queryingDbs:"Запрос к нескольким базам IP…",
+    ping0:"ping0 подробно: риск-балл / нативный IP ↗", scam:"Scamalytics подробно: балл мошенничества ↗",
+    speed:"Скорость", speedTag:"Точка измерения Cloudflare",
+    speedDesc:"Меньше задержка и джиттер — отзывчивее видео и чат. Загрузка влияет на качество видео, отдача — на отправку фото и видео.",
+    ping:"Ping", jitter:"Джиттер", down:"Загрузка", up:"Отдача", ms:"миллисекунд", lat:"Задержка",
+    speedIdle:"Тест скорости ещё не запускался. Нажмите «Начать тест» или «Только скорость» выше.",
+    sites:"Доступность сайтов", sitesDesc:"Прямое подключение к этим сайтам с текущего узла с указанием времени. Красный цвет означает недоступность — узел, вероятно, заблокирован или маршрут не работает.",
+    leak:"Проверка утечек", leakDesc:"Ищет способы, которыми реальный адрес может обойти VPN.", rtc:"Утечка WebRTC", v6t:"Выход IPv6", tzt:"Совпадение часового пояса",
+    hist:"Сравнение узлов", histTag:"Хранится на этой странице, очищается при обновлении",
+    histDesc:"Каждый завершённый полный тест записывается автоматически. Протестируйте несколько узлов и сравните чистоту, задержку и скорость, чтобы выбрать лучший.",
+    histEmpty:"Записей пока нет. Сначала запустите полный тест.", addRec:"Добавить текущий результат", copyReport:"Копировать отчёт", clearRec:"Очистить записи",
+    footer:"Источники: выход и тип — ipwho.is / IPinfo, метки прокси — IPinfo Blackbox и FreeIPAPI, точка подключения и скорость — Cloudflare (speed.cloudflare.com). Чистота — справочный балл по сигналам выше; базы различаются, поэтому перед входом в важные аккаунты дополнительно проверьте через ping0 и Scamalytics.<br><br>Отказ от ответственности: сделано с помощью ИИ. Все результаты на этой странице приведены только для справки, без гарантии точности, полноты или актуальности, и не являются профессиональной консультацией. Последствия использования страницы или действий по её результатам несёт пользователь. Соблюдайте местные законы и соответствующие условия обслуживания.",
+    statusQuick:"Проверка выходного IP и чистоты…", statusQuickDone:"Проверка выхода и чистоты завершена · {time}",
+    statusFail:"Проверка не удалась: {msg}. Убедитесь, что VPN подключён и сеть работает, затем повторите.", errNoIp:"Не удалось получить выходной IP — проверьте подключение VPN",
+    errSpeedPoint:"Не удаётся подключиться к точке измерения скорости", errDown:"Тест загрузки не удался", errUp:"Тест отдачи не удался",
+    phaseIp:"Проверка выходного IP…", phaseIpFail:"Проверка выхода не удалась — попробуйте другой узел", phaseLatency:"Измерение задержки…",
+    phaseDown:"Загрузка…", phaseDownDone:"Загрузка завершена, подготовка отдачи…", phaseUp:"Отдача…",
+    phaseDownResult:"Результат загрузки · Отдача {v} Мбит/с", phaseSpeedFail:"Тест скорости не удался — попробуйте другой узел",
+    resultTesting:"Тестирование…", resultFailed:"Тест не удался", notMeasured:"Не определён",
+    noIpRetry:"Не удалось получить выходной IP. Подтвердите подключение VPN и повторите", cannotJudge:"Неизвестно",
+    proxyNoQuery:"Нет выходного IP, поэтому статус прокси проверить нельзя", switchRetry:"Смените узел и повторите тест",
+    measuredAt:"Завершено в {time}", measuredSuffix:"В {time}", querying:"Проверка…",
+    unknown:"Неизвестно", ispUnknown:"Провайдер неизвестен", locUnknown:"Расположение неизвестно", noV4:"Нет (выход только IPv6)", none:"Нет",
+    airport:"{code} — код аэропорта", dual:"Двойной стек", dualExit:"Выход с двойным стеком", ipAsAbove:"Выходной адрес выше", cfPopShort:"Точка Cloudflare {code}",
+    type_hosting:"IP дата-центра / хостинга", type_business:"Корпоративное подключение", type_isp:"Подключение провайдера", type_residential:"Домашнее подключение",
+    type_education:"Образовательная сеть", type_government:"Государственная сеть", typeUnknown:"Тип неизвестен",
+    proxyFlagged:"Отмечен как прокси / VPN", proxyClean:"Не отмечен как прокси", proxyPartial:"Не отмечен известными списками", proxyUnknown:"Статус прокси неизвестен",
+    srcIpinfo:"отмечен IPinfo", srcFree:"отмечен FreeIPAPI", bothClean:"Не отмечен ни IPinfo, ни FreeIPAPI",
+    partialDetail:"Некоторые списки прокси не загрузились; используйте как справку", unknownDetail:"Списки прокси не загрузились; смените узел или повторите позже",
+    sigType:"Тип IP", sigProxy:"Метка прокси / VPN", sigPublic:"Публичный список прокси", sigHost:"Имя хоста", sigTz:"Совпадение часового пояса",
+    td_hosting:"Дата-центр / хостинг — большинство VPN-узлов этого типа; сайты применяют более строгие проверки", td_business:"Корпоративное подключение — лучше дата-центра, хуже домашнего",
+    td_isp:"Подключение провайдера — близко к домашнему", td_residential:"Домашнее подключение — больше всего похоже на обычного пользователя", td_education:"Образовательная сеть", td_government:"Государственная сеть",
+    typeUnlabeled:"Тип не указан в базе (ipwho.is)",
+    blackY:"Отмечен IPinfo как прокси / VPN / дата-центр", blackN:"Не отмечен IPinfo", queryFail:"Запрос не удался, балл не учитывается",
+    freeY:"FreeIPAPI считает этот IP прокси", freeN:"FreeIPAPI не считает этот IP прокси",
+    hostBad:"{host} (содержит vpn/proxy — очевидно прокси)", hostNone:"Нет записи обратного DNS",
+    tzSame:"Часовой пояс браузера совпадает с часовым поясом IP ({tz})", tzDiff:"Браузер {a} ≠ IP {b} — системы риска могут распознать прокси",
+    verdict85:"Очень чистый", verdict70:"Довольно чистый", verdict50:"Средний · типичный дата-центр", verdict30:"Повышенный риск", verdict0:"Очень грязный, избегайте",
+    siteFail:"Недоступен",
+    leakFail:"Проверка выхода не удалась; определить невозможно.",
+    leakDual:'<span class="warn">Внимание</span>: есть выходы и IPv4, и IPv6 (двойной стек). Если VPN проксирует только IPv4, IPv6 может обойти его — сравните расположение двух адресов выше; несовпадение означает утечку.',
+    leakV6Only:"Только выход IPv6; трафик идёт по IPv6.",
+    leakV6None:'<span class="ok">Норма</span>: выхода IPv6 нет, поэтому IPv6 не может обойти VPN.',
+    leakTzSame:'<span class="ok">Совпадает</span>: часовые пояса браузера и IP — {tz}.',
+    leakTzDiff:'<span class="warn">Не совпадает</span>: часовой пояс браузера {a}, IP — {b}. Сайты видят, что вы не там, где находится IP; если это важно, установите на телефоне часовой пояс узла или используйте браузер, где его можно изменить.',
+    leakCannot:"Определить невозможно.",
+    rtcUnsupported:"Этот браузер не поддерживает проверку WebRTC.", rtcInitFail:"Не удалось инициализировать WebRTC; проверка невозможна.",
+    rtcLeak:'<span class="bad">Возможная утечка</span>: WebRTC раскрыл другой публичный адрес {ips}, отличный от выходного IP, — это может быть ваш реальный IP.',
+    rtcOk:'<span class="ok">Норма</span>: публичный адрес, который видит WebRTC, совпадает с выходным IP ({ips}).',
+    rtcNone:"Публичный кандидат WebRTC не собран (возможно, заблокирован браузером или VPN, обычно это хорошо).",
+    rtcLocal:" Адрес локальной сети: {ips}.", rtcMdns:" Локальный адрес скрыт браузером через mDNS.",
+    speedPrep:"Подготовка теста скорости…", speedLatProg:"Измерение задержки… {i}/{n}",
+    speedDownProg:"Измерение загрузки… около {v} Мбит/с", speedUpProg:"Измерение отдачи… около {v} Мбит/с",
+    speedDownStart:"Измерение загрузки…", speedUpStart:"Измерение отдачи…",
+    speedDone:"Тест скорости завершён. Задержка {ping} мс · Загрузка {down} Мбит/с · Отдача {up} Мбит/с",
+    speedInterrupted:"Тест скорости прерван: {msg}. Узел может быть недоступен или ограничен; попробуйте другой узел.",
+    statusSpeeding:"Тестирование скорости…", statusSpeedDone:"Тест скорости завершён · {time}", statusSpeedFail:"Тест скорости не удался; попробуйте другой узел.",
+    statusFullDone:"Полный тест завершён, сохранён в сравнение · {time}", statusFullFail:"Тест не завершён — посмотрите выше, какой шаг не удался, и попробуйте другой узел.",
+    toastFullDone:"Полный тест завершён, сохранён в сравнение",
+    recNoIp:"Сначала получите выходной IP", recAdded:"Добавлено в сравнение", recCleared:"Сравнение очищено",
+    recEmptyToast:"Записей сравнения пока нет", ipCopied:"Выходной IP скопирован", ipNotYet:"Выходного IP пока нет",
+    copyFail:"Не удалось скопировать — нажмите и удерживайте для ручного копирования", reportCopied:"Отчёт скопирован", reportTitle:"Сравнение VPN-узлов ({time})",
+    recProxy:"Прокси: {v}", recNode:"Узел: {v}", recPurity:"Чистота {v}", recNoSpeed:"Без теста скорости",
+    recSpeed:"Задержка {ping} мс · ↓{down} Мбит/с · ↑{up} Мбит/с", proxyUnjudged:"Прокси не определён",
+    exitFail:"Проверка не удалась", sigFailName:"Запрос не удался", sigFailVal:"Не удаётся подключиться к API проверки — узел, вероятно, недоступен или заблокирован. Попробуйте другой узел."
+  }
+  };
+  /* 评价与建议文案（并入 I18N，跟随语言切换） */
+  var I18N_EVAL = {
+  zh:{
+    evalTitle:"真实评价与建议", evalTag:"基于本次实测，不吹不黑",
+    evalDesc:"下面只按这次测到的真实数据说话：纯净度、代理标记、延迟、抖动、上下行、站点连通和泄漏。没测到的就说无法判定，不替节点吹牛。",
+    evalWaiting:"还没有数据。先跑一次「开始测试」，这里会给出评价。",
+    evalNoIp:"出口 IP 都没测出来，无法评价这个节点。先确认 VPN 已连上、能正常打开网页，再重新测试；连不上本身就说明这个节点现在不可用。",
+    evalPartial:"目前只有出口和纯净度数据，还没测网速，所以只能评价 IP 质量，刷视频、游戏这类速度结论无法判定。点「开始测试」测完整再看。",
+    evalSpeedOnly:"目前只有网速数据，还没测出口和纯净度，IP 质量和账号风险无法判定。",
+    evalProvisional:"数据不全，以下是参考评级，测完整后会更新。",
+    overallScore:"综合 {score}/100",
+    gradeExcellent:"优秀", gradeGood:"良好", gradeFair:"一般", gradePoor:"较差", gradeBad:"很差",
+    sumExcellent:"这个节点这次表现确实不错，速度和 IP 质量都过关，可以放心当主力节点用。",
+    sumGood:"这个节点整体可用，没什么硬伤，日常使用没问题，个别方面还有提升空间。",
+    sumFair:"这个节点能用，但有明显短板。偶尔用可以，长期当主力建议再对比几个节点。",
+    sumPoor:"这个节点这次表现不太行，短板比较明显。建议换节点，别硬扛。",
+    sumBad:"这个节点这次很差，不建议继续用。换个节点重新测，差距通常立竿见影。",
+    evalDataLine:"纯净度 {purity} · 延迟 {ping} ms · 抖动 {jitter} ms · ↓{down} Mbps · ↑{up} Mbps · 站点通 {ok}/{total}",
+    suitTitle:"适合干什么", useVideo:"刷视频", useGame:"打游戏", useChat:"聊天社交", useAi:"AI 工具 / 办公", useAccount:"重要账号登录",
+    fitYes:"适合", fitMaybe:"勉强", fitNo:"不适合", fitUnknown:"无法判定",
+    rNoSpeed:"还没测网速，无法判定",
+    rVideo4k:"下载 {v} Mbps，4K 也够用", rVideo1080:"下载 {v} Mbps，1080p 流畅，4K 可能缓冲",
+    rVideo720:"下载 {v} Mbps，只能稳住 720p 左右", rVideoLow:"下载只有 {v} Mbps，视频会频繁缓冲",
+    rGameGood:"延迟 {ping} ms、抖动 {jitter} ms，操作跟手", rGameMaybe:"延迟 {ping} ms、抖动 {jitter} ms，休闲游戏可以，竞技类会吃亏",
+    rGameBad:"延迟 {ping} ms、抖动 {jitter} ms，游戏会明显延迟甚至掉线",
+    rChatGood:"延迟 {ping} ms，发消息刷动态都跟手", rChatMaybe:"延迟 {ping} ms，能聊，但发图发视频会慢",
+    rChatBad:"延迟 {ping} ms，聊天都可能转圈",
+    rAiGood:"ChatGPT 可达，延迟 {ping} ms，日常用没问题", rAiBlocked:"ChatGPT 连不上，这个节点用不了它",
+    rAiSlow:"ChatGPT 可达但延迟 {ping} ms，回复会显得慢", rAiUnknown:"站点连通性还没测完，无法判定",
+    rAcctGood:"纯净度 {v} 且未被标记为代理，相对稳妥（仍不保证不触发风控）",
+    rAcctMaybe:"纯净度 {v}，不算干净，重要账号登录可能被要求验证",
+    rAcctFlagged:"已被标记为代理 / VPN，重要账号很容易触发风控，慎用",
+    rAcctLow:"纯净度只有 {v}，重要账号慎用，容易被限流或封号",
+    rAcctUnknown:"还没测纯净度，无法判定",
+    weakTitle:"短板在哪", weakNone:"这次没发现明显短板。但单次测试说明不了晚高峰的表现，建议晚上 8–11 点再测一次确认。",
+    weakLatency:"延迟偏高（{v} ms），打开网页、游戏操作都会拖沓",
+    weakJitter:"抖动偏大（{v} ms），延迟忽高忽低，游戏和通话容易卡顿",
+    weakDown:"下载偏低（{v} Mbps），看高清视频和下文件会慢",
+    weakUp:"上传偏低（{v} Mbps），发视频、开直播、传文件会慢",
+    weakPurity:"纯净度偏低（{v}），更容易被网站弹验证码、限流",
+    weakFlagged:"已被代理库标记为代理 / VPN，网站一眼能看出你挂了代理",
+    weakHosting:"机房 / 托管 IP，不是家庭宽带，网站风控对这类 IP 更严",
+    weakSites:"这些站点连不上：{sites}。多半是节点 IP 被这些站点封了，不是网速问题",
+    weakSlowSites:"有站点连得上但很慢（超过 2.5 秒），线路质量一般",
+    weakRtc:"WebRTC 疑似泄漏真实 IP，隐私上有实际风险",
+    weakDual:"IPv4、IPv6 双出口，若 VPN 只代理 IPv4，IPv6 可能绕过直连",
+    weakTz:"浏览器时区与 IP 时区不一致，网站能看出你不在 IP 所在地",
+    weakNoSpeed:"还没测网速，速度方面的短板无法判定",
+    suggestTitle:"怎么改进",
+    sugFull:"先点上方「开始测试」测完整（出口、纯净度、网速、连通性、泄漏），数据齐了评价才靠谱。",
+    sugRtc:"先修 WebRTC 泄漏：在 VPN 里打开防泄漏 / Kill Switch，或在浏览器设置里禁用 WebRTC，修好后重测确认不再泄漏。",
+    sugDual:"处理双出口：在 VPN 里开启 IPv6 代理，或在系统 / 路由器里关掉 IPv6，避免 IPv6 绕过 VPN。",
+    sugTz:"介意时区暴露的话，把手机时区改成节点所在地；不介意账号风控可以不管。",
+    sugCleanIp:"换干净 IP：优先选住宅 / 原生 IP 节点，避开热门共享的机房节点；重要账号别用已被标记的 IP，登录前再用 ping0、Scamalytics 深查一遍。",
+    sugCloser:"换近一点的节点：优先选地理上离你近的地区（如日本、韩国、新加坡、台湾一带），跨洋节点延迟天生高，换地区比换协议管用。",
+    sugPeak:"避开晚高峰或换时段验证：晚上 8–11 点最堵，同一节点换个时段再测一次；如果只有高峰卡，是线路拥堵，换冷门节点或冷门地区。",
+    sugBaseline:"先分清是谁的问题：关掉 VPN 直接测一次本地网速做基准。本地也慢是宽带 / Wi-Fi / 信号问题（靠近路由器、用 5GHz、换有线）；本地快、挂 VPN 慢，才是节点问题，果断换节点。",
+    sugSites:"连不上的站点别死磕这个节点：换一个地区或换一个 IP 再测，被封的是这个 IP，不是你的设备。",
+    sugCompare:"横向对比再决定：同一时段连测 2–3 个节点，看下方对比记录，挑纯净度高、延迟低、下载快的那个当主力。",
+    sugKeep:"这个节点可以留作主力。建议晚高峰再复测一次，并把结果留在对比记录里，之后变卡了有据可查。",
+    evalCaveat:"说明：评价基于这一次实测。测速走 Cloudflare 节点，不等于每个网站和游戏服务器的真实速度；游戏延迟请以游戏内显示为准。节点表现随时间、时段和负载变化，重要用途前建议复测。"
+  },
+  "zh-TW":{
+    evalTitle:"真實評價與建議", evalTag:"基於本次實測，不吹不黑",
+    evalDesc:"下面只按這次測到的真實資料說話：純淨度、代理標記、延遲、抖動、上下行、網站連通和洩漏。沒測到的就說無法判定，不替節點吹牛。",
+    evalWaiting:"還沒有資料。先跑一次「開始測試」，這裡會給出評價。",
+    evalNoIp:"出口 IP 都沒測出來，無法評價這個節點。先確認 VPN 已連上、能正常打開網頁，再重新測試；連不上本身就說明這個節點現在不可用。",
+    evalPartial:"目前只有出口和純淨度資料，還沒測網速，所以只能評價 IP 品質，刷影片、遊戲這類速度結論無法判定。點「開始測試」測完整再看。",
+    evalSpeedOnly:"目前只有網速資料，還沒測出口和純淨度，IP 品質和帳號風險無法判定。",
+    evalProvisional:"資料不全，以下是參考評級，測完整後會更新。",
+    overallScore:"綜合 {score}/100",
+    gradeExcellent:"優秀", gradeGood:"良好", gradeFair:"一般", gradePoor:"較差", gradeBad:"很差",
+    sumExcellent:"這個節點這次表現確實不錯，速度和 IP 品質都過關，可以放心當主力節點用。",
+    sumGood:"這個節點整體可用，沒什麼硬傷，日常使用沒問題，個別方面還有提升空間。",
+    sumFair:"這個節點能用，但有明顯短板。偶爾用可以，長期當主力建議再對比幾個節點。",
+    sumPoor:"這個節點這次表現不太行，短板比較明顯。建議換節點，別硬撐。",
+    sumBad:"這個節點這次很差，不建議繼續用。換個節點重新測，差距通常立竿見影。",
+    evalDataLine:"純淨度 {purity} · 延遲 {ping} ms · 抖動 {jitter} ms · ↓{down} Mbps · ↑{up} Mbps · 網站通 {ok}/{total}",
+    suitTitle:"適合做什麼", useVideo:"刷影片", useGame:"打遊戲", useChat:"聊天社交", useAi:"AI 工具 / 辦公", useAccount:"重要帳號登入",
+    fitYes:"適合", fitMaybe:"勉強", fitNo:"不適合", fitUnknown:"無法判定",
+    rNoSpeed:"還沒測網速，無法判定",
+    rVideo4k:"下載 {v} Mbps，4K 也夠用", rVideo1080:"下載 {v} Mbps，1080p 流暢，4K 可能緩衝",
+    rVideo720:"下載 {v} Mbps，只能穩住 720p 左右", rVideoLow:"下載只有 {v} Mbps，影片會頻繁緩衝",
+    rGameGood:"延遲 {ping} ms、抖動 {jitter} ms，操作跟手", rGameMaybe:"延遲 {ping} ms、抖動 {jitter} ms，休閒遊戲可以，競技類會吃虧",
+    rGameBad:"延遲 {ping} ms、抖動 {jitter} ms，遊戲會明顯延遲甚至斷線",
+    rChatGood:"延遲 {ping} ms，發訊息刷動態都跟手", rChatMaybe:"延遲 {ping} ms，能聊，但傳圖傳影片會慢",
+    rChatBad:"延遲 {ping} ms，聊天都可能轉圈",
+    rAiGood:"ChatGPT 可達，延遲 {ping} ms，日常用沒問題", rAiBlocked:"ChatGPT 連不上，這個節點用不了它",
+    rAiSlow:"ChatGPT 可達但延遲 {ping} ms，回覆會顯得慢", rAiUnknown:"網站連通性還沒測完，無法判定",
+    rAcctGood:"純淨度 {v} 且未被標記為代理，相對穩妥（仍不保證不觸發風控）",
+    rAcctMaybe:"純淨度 {v}，不算乾淨，重要帳號登入可能被要求驗證",
+    rAcctFlagged:"已被標記為代理 / VPN，重要帳號很容易觸發風控，慎用",
+    rAcctLow:"純淨度只有 {v}，重要帳號慎用，容易被限流或封號",
+    rAcctUnknown:"還沒測純淨度，無法判定",
+    weakTitle:"短板在哪", weakNone:"這次沒發現明顯短板。但單次測試說明不了晚高峰的表現，建議晚上 8–11 點再測一次確認。",
+    weakLatency:"延遲偏高（{v} ms），打開網頁、遊戲操作都會拖沓",
+    weakJitter:"抖動偏大（{v} ms），延遲忽高忽低，遊戲和通話容易卡頓",
+    weakDown:"下載偏低（{v} Mbps），看高畫質影片和下載檔案會慢",
+    weakUp:"上傳偏低（{v} Mbps），發影片、開直播、傳檔案會慢",
+    weakPurity:"純淨度偏低（{v}），更容易被網站彈驗證碼、限流",
+    weakFlagged:"已被代理庫標記為代理 / VPN，網站一眼能看出你掛了代理",
+    weakHosting:"機房 / 託管 IP，不是家用寬頻，網站風控對這類 IP 更嚴",
+    weakSites:"這些網站連不上：{sites}。多半是節點 IP 被這些網站封了，不是網速問題",
+    weakSlowSites:"有網站連得上但很慢（超過 2.5 秒），線路品質一般",
+    weakRtc:"WebRTC 疑似洩漏真實 IP，隱私上有實際風險",
+    weakDual:"IPv4、IPv6 雙出口，若 VPN 只代理 IPv4，IPv6 可能繞過直連",
+    weakTz:"瀏覽器時區與 IP 時區不一致，網站能看出你不在 IP 所在地",
+    weakNoSpeed:"還沒測網速，速度方面的短板無法判定",
+    suggestTitle:"怎麼改進",
+    sugFull:"先點上方「開始測試」測完整（出口、純淨度、網速、連通性、洩漏），資料齊了評價才靠譜。",
+    sugRtc:"先修 WebRTC 洩漏：在 VPN 裡打開防洩漏 / Kill Switch，或在瀏覽器設定裡禁用 WebRTC，修好後重測確認不再洩漏。",
+    sugDual:"處理雙出口：在 VPN 裡開啟 IPv6 代理，或在系統 / 路由器裡關掉 IPv6，避免 IPv6 繞過 VPN。",
+    sugTz:"介意時區暴露的話，把手機時區改成節點所在地；不介意帳號風控可以不管。",
+    sugCleanIp:"換乾淨 IP：優先選住宅 / 原生 IP 節點，避開熱門共享的機房節點；重要帳號別用已被標記的 IP，登入前再用 ping0、Scamalytics 深查一遍。",
+    sugCloser:"換近一點的節點：優先選地理上離你近的地區（如日本、韓國、新加坡、台灣一帶），跨洋節點延遲天生高，換地區比換協定管用。",
+    sugPeak:"避開晚高峰或換時段驗證：晚上 8–11 點最堵，同一節點換個時段再測一次；如果只有高峰卡，是線路擁堵，換冷門節點或冷門地區。",
+    sugBaseline:"先分清是誰的問題：關掉 VPN 直接測一次本地網速做基準。本地也慢是寬頻 / Wi-Fi / 訊號問題（靠近路由器、用 5GHz、換有線）；本地快、掛 VPN 慢，才是節點問題，果斷換節點。",
+    sugSites:"連不上的網站別死磕這個節點：換一個地區或換一個 IP 再測，被封的是這個 IP，不是你的設備。",
+    sugCompare:"橫向對比再決定：同一時段連測 2–3 個節點，看下方對比記錄，挑純淨度高、延遲低、下載快的那個當主力。",
+    sugKeep:"這個節點可以留作主力。建議晚高峰再複測一次，並把結果留在對比記錄裡，之後變卡了有據可查。",
+    evalCaveat:"說明：評價基於這一次實測。測速走 Cloudflare 節點，不等於每個網站和遊戲伺服器的真實速度；遊戲延遲請以遊戲內顯示為準。節點表現隨時間、時段和負載變化，重要用途前建議複測。"
+  },
+  en:{
+    evalTitle:"Honest Verdict & Advice", evalTag:"Based on this test only — no hype",
+    evalDesc:"This section only uses what was actually measured: purity, proxy flags, latency, jitter, download/upload, site connectivity and leaks. Anything not measured is called unknown, not guessed.",
+    evalWaiting:"No data yet. Run Start Test and the verdict will appear here.",
+    evalNoIp:"No exit IP could be measured, so this node cannot be judged. Confirm the VPN is connected and pages load, then retest. Failing to connect at all already means this node is unusable right now.",
+    evalPartial:"Only exit and purity data so far — no speed test yet. IP quality can be judged, but video and gaming conclusions cannot. Run the full test for the complete picture.",
+    evalSpeedOnly:"Only speed data so far — exit and purity are unmeasured, so IP quality and account risk cannot be judged.",
+    evalProvisional:"Data is incomplete; this is a provisional grade and will update after a full test.",
+    overallScore:"Overall {score}/100",
+    gradeExcellent:"Excellent", gradeGood:"Good", gradeFair:"Fair", gradePoor:"Poor", gradeBad:"Bad",
+    sumExcellent:"This node genuinely performed well this time — speed and IP quality both pass. Fine as your main node.",
+    sumGood:"This node is usable overall with no serious flaws. Daily use is fine; a few areas could be better.",
+    sumFair:"This node works, but has clear weak spots. OK occasionally; compare a few nodes before making it your main one.",
+    sumPoor:"This node performed poorly this time, with obvious weak spots. Switch nodes instead of putting up with it.",
+    sumBad:"This node is bad this time and not worth keeping. Switch nodes and retest — the difference is usually immediate.",
+    evalDataLine:"Purity {purity} · Latency {ping} ms · Jitter {jitter} ms · ↓{down} Mbps · ↑{up} Mbps · Sites reachable {ok}/{total}",
+    suitTitle:"What it suits", useVideo:"Video streaming", useGame:"Gaming", useChat:"Chat & social", useAi:"AI tools / work", useAccount:"Important account logins",
+    fitYes:"Suitable", fitMaybe:"Marginal", fitNo:"Not suitable", fitUnknown:"Unknown",
+    rNoSpeed:"Speed not tested yet — cannot judge",
+    rVideo4k:"Download {v} Mbps — enough even for 4K", rVideo1080:"Download {v} Mbps — smooth 1080p, 4K may buffer",
+    rVideo720:"Download {v} Mbps — only stable around 720p", rVideoLow:"Download is only {v} Mbps — video will buffer often",
+    rGameGood:"Latency {ping} ms, jitter {jitter} ms — responsive", rGameMaybe:"Latency {ping} ms, jitter {jitter} ms — casual games OK, competitive play will suffer",
+    rGameBad:"Latency {ping} ms, jitter {jitter} ms — games will lag noticeably or drop",
+    rChatGood:"Latency {ping} ms — messages and feeds feel instant", rChatMaybe:"Latency {ping} ms — chat works, sending photos/videos will be slow",
+    rChatBad:"Latency {ping} ms — even chat may spin",
+    rAiGood:"ChatGPT reachable at {ping} ms — fine for daily use", rAiBlocked:"ChatGPT is unreachable on this node",
+    rAiSlow:"ChatGPT reachable but latency is {ping} ms — replies will feel slow", rAiUnknown:"Site connectivity not finished yet — cannot judge",
+    rAcctGood:"Purity {v} and not flagged as proxy — relatively safe (still no guarantee against risk checks)",
+    rAcctMaybe:"Purity {v} is not clean — important logins may trigger verification",
+    rAcctFlagged:"Already flagged as proxy / VPN — important accounts will very likely trigger risk checks. Avoid",
+    rAcctLow:"Purity is only {v} — risky for important accounts, easy to get limited or banned",
+    rAcctUnknown:"Purity not tested yet — cannot judge",
+    weakTitle:"Weak spots", weakNone:"No obvious weak spots this time. But one test says nothing about evening peak hours — retest between 8–11 pm to confirm.",
+    weakLatency:"Latency is high ({v} ms) — pages and game actions will feel sluggish",
+    weakJitter:"Jitter is high ({v} ms) — latency swings around, games and calls will stutter",
+    weakDown:"Download is low ({v} Mbps) — HD video and file downloads will be slow",
+    weakUp:"Upload is low ({v} Mbps) — posting videos, streaming and sending files will be slow",
+    weakPurity:"Purity is low ({v}) — captchas and rate limits are more likely",
+    weakFlagged:"Flagged as proxy / VPN by proxy lists — sites can tell immediately",
+    weakHosting:"Datacenter / hosting IP, not home broadband — sites apply stricter risk checks to this type",
+    weakSites:"These sites are unreachable: {sites}. The node IP is likely blocked by them; this is not a speed problem",
+    weakSlowSites:"Some sites connect but slowly (over 2.5 s) — route quality is mediocre",
+    weakRtc:"WebRTC may be leaking your real IP — a real privacy risk",
+    weakDual:"Both IPv4 and IPv6 exits exist; if the VPN only proxies IPv4, IPv6 may bypass it",
+    weakTz:"Browser time zone differs from IP time zone — sites can tell you are not where the IP is",
+    weakNoSpeed:"Speed not tested yet — speed weak spots cannot be judged",
+    suggestTitle:"How to improve",
+    sugFull:"Run the full Start Test first (exit, purity, speed, connectivity, leaks). The verdict is only trustworthy with complete data.",
+    sugRtc:"Fix the WebRTC leak first: enable leak protection / kill switch in the VPN, or disable WebRTC in browser settings, then retest to confirm it is gone.",
+    sugDual:"Handle the dual exit: enable IPv6 proxying in the VPN, or disable IPv6 in the system/router so it cannot bypass the VPN.",
+    sugTz:"If the time zone mismatch matters, set your phone time zone to the node location; otherwise it can be ignored.",
+    sugCleanIp:"Get a cleaner IP: prefer residential / native-IP nodes and avoid popular shared datacenter nodes. Never use a flagged IP for important accounts, and deep-check with ping0 and Scamalytics before logging in.",
+    sugCloser:"Pick a closer node: prefer regions geographically near you (for example Japan, Korea, Singapore or Taiwan). Transoceanic nodes have inherently high latency — changing region helps more than changing protocol.",
+    sugPeak:"Avoid or verify around peak hours: 8–11 pm is the most congested. Retest the same node at another time; if it only lags at peak, the route is congested — switch to a less popular node or region.",
+    sugBaseline:"Find whose fault it is: turn the VPN off and measure your local speed as a baseline. If local is slow too, it is broadband/Wi-Fi/signal (move closer to the router, use 5 GHz, or go wired). If local is fast and VPN is slow, it is the node — switch it.",
+    sugSites:"Do not fight unreachable sites on this node: switch region or IP and retest. The IP is blocked, not your device.",
+    sugCompare:"Compare before deciding: test 2–3 nodes in the same time window and use the comparison records below. Pick the one with high purity, low latency and fast download as your main node.",
+    sugKeep:"Keep this node as your main one. Retest once during evening peak and keep the result in the comparison records, so you have evidence if it gets slow later.",
+    evalCaveat:"Note: this verdict is based on this single test. Speed is measured via Cloudflare, which is not the same as every website or game server; trust the in-game latency display for gaming. Node performance varies with time and load — retest before important use."
+  },
+  ja:{
+    evalTitle:"正直な評価とアドバイス", evalTag:"今回の実測のみに基づく、誇張なし",
+    evalDesc:"ここでは実際に測定したものだけを使います：純度、プロキシ判定、遅延、ジッター、上下速度、サイト接続性、リーク。測定していないものは推測せず「判定不可」とします。",
+    evalWaiting:"データはまだありません。「テスト開始」を実行するとここに評価が表示されます。",
+    evalNoIp:"出口 IP を測定できなかったため、このノードは評価できません。VPN が接続されページが開けることを確認して再テストしてください。接続自体ができない時点で、このノードは現在使えません。",
+    evalPartial:"現在は出口と純度のデータのみで、速度は未測定です。IP 品質は評価できますが、動画やゲームの結論は出せません。フルテストで全体を確認してください。",
+    evalSpeedOnly:"現在は速度データのみで、出口と純度は未測定のため、IP 品質とアカウントリスクは判定できません。",
+    evalProvisional:"データが不完全なため、これは暫定評価です。フルテスト後に更新されます。",
+    overallScore:"総合 {score}/100",
+    gradeExcellent:"優秀", gradeGood:"良好", gradeFair:"普通", gradePoor:"やや悪い", gradeBad:"悪い",
+    sumExcellent:"このノードは今回本当に良い結果でした。速度も IP 品質も合格で、メインとして使えます。",
+    sumGood:"このノードは全体として使え、重大な欠点はありません。日常利用は問題なく、一部に改善余地があります。",
+    sumFair:"このノードは使えますが、明確な弱点があります。時々使う分には可、メインにする前に複数ノードと比較してください。",
+    sumPoor:"このノードは今回の結果が悪く、弱点が目立ちます。我慢せずノードを替えてください。",
+    sumBad:"このノードは今回は悪く、使い続ける価値がありません。ノードを替えて再テストすれば差はすぐ分かります。",
+    evalDataLine:"純度 {purity} · 遅延 {ping} ms · ジッター {jitter} ms · ↓{down} Mbps · ↑{up} Mbps · 到達サイト {ok}/{total}",
+    suitTitle:"向いている用途", useVideo:"動画視聴", useGame:"ゲーム", useChat:"チャット・SNS", useAi:"AI ツール / 仕事", useAccount:"重要なアカウントログイン",
+    fitYes:"向いている", fitMaybe:"ぎりぎり", fitNo:"向いていない", fitUnknown:"判定不可",
+    rNoSpeed:"速度未測定のため判定不可",
+    rVideo4k:"ダウンロード {v} Mbps — 4K でも十分", rVideo1080:"ダウンロード {v} Mbps — 1080p は快適、4K はバッファの可能性",
+    rVideo720:"ダウンロード {v} Mbps — 720p 前後が限界", rVideoLow:"ダウンロードは {v} Mbps のみ — 動画が頻繁に止まります",
+    rGameGood:"遅延 {ping} ms、ジッター {jitter} ms — 操作が快適", rGameMaybe:"遅延 {ping} ms、ジッター {jitter} ms — カジュアルゲームは可、競技系は不利",
+    rGameBad:"遅延 {ping} ms、ジッター {jitter} ms — ゲームが目に見えて遅延・切断します",
+    rChatGood:"遅延 {ping} ms — メッセージもフィードも快適", rChatMaybe:"遅延 {ping} ms — チャットは可、写真や動画送信は遅くなります",
+    rChatBad:"遅延 {ping} ms — チャットでも読み込みが回る可能性があります",
+    rAiGood:"ChatGPT に到達可能、遅延 {ping} ms — 日常利用に問題なし", rAiBlocked:"このノードでは ChatGPT に接続できません",
+    rAiSlow:"ChatGPT には到達できますが遅延 {ping} ms — 返信が遅く感じます", rAiUnknown:"サイト接続性が未完了のため判定不可",
+    rAcctGood:"純度 {v} でプロキシ判定なし — 比較的安全（リスク審査が絶対にない保証はありません）",
+    rAcctMaybe:"純度 {v} はクリーンとは言えず、重要なログインで認証を求められる可能性があります",
+    rAcctFlagged:"プロキシ / VPN として判定済み — 重要なアカウントはリスク審査をほぼ確実に招きます。避けてください",
+    rAcctLow:"純度は {v} のみ — 重要なアカウントには危険で、制限や BAN を受けやすくなります",
+    rAcctUnknown:"純度未測定のため判定不可",
+    weakTitle:"弱点", weakNone:"今回は目立った弱点がありません。ただし1回のテストでは夜のピーク時間は分からないため、20–23時に再テストして確認してください。",
+    weakLatency:"遅延が高め（{v} ms）— ページ表示やゲーム操作が重く感じます",
+    weakJitter:"ジッターが大きめ（{v} ms）— 遅延が上下し、ゲームや通話が途切れます",
+    weakDown:"ダウンロードが低め（{v} Mbps）— 高画質動画やファイル取得が遅くなります",
+    weakUp:"アップロードが低め（{v} Mbps）— 動画投稿、配信、ファイル送信が遅くなります",
+    weakPurity:"純度が低め（{v}）— 認証コードや制限を受けやすくなります",
+    weakFlagged:"プロキシリストでプロキシ / VPN と判定済み — サイトにすぐ分かります",
+    weakHosting:"データセンター / ホスティング IP で家庭回線ではなく、サイトの審査が厳しくなります",
+    weakSites:"接続できないサイト：{sites}。ノード IP がブロックされている可能性が高く、速度の問題ではありません",
+    weakSlowSites:"接続できても遅いサイトがあります（2.5秒超）— 経路品質は普通程度です",
+    weakRtc:"WebRTC が実 IP を漏らしている可能性 — 実際のプライバシーリスクです",
+    weakDual:"IPv4 と IPv6 の両出口があり、VPN が IPv4 のみの場合 IPv6 が迂回する可能性があります",
+    weakTz:"ブラウザと IP のタイムゾーンが異なり、IP の所在地にいないことがサイトに分かります",
+    weakNoSpeed:"速度未測定のため、速度面の弱点は判定不可",
+    suggestTitle:"改善方法",
+    sugFull:"まずフルテスト（出口、純度、速度、接続性、リーク）を実行してください。データが揃って初めて評価が信頼できます。",
+    sugRtc:"まず WebRTC リークを直してください：VPN のリーク防止 / Kill Switch を有効にするか、ブラウザ設定で WebRTC を無効にし、再テストで消えたことを確認してください。",
+    sugDual:"デュアル出口に対処してください：VPN で IPv6 プロキシを有効にするか、システム／ルーターで IPv6 を無効にして迂回を防いでください。",
+    sugTz:"タイムゾーンの不一致が気になる場合は、スマホのタイムゾーンをノード所在地に合わせてください。そうでなければ無視できます。",
+    sugCleanIp:"クリーンな IP を使ってください：住宅／ネイティブ IP ノードを優先し、人気の共有データセンターノードを避けてください。判定済み IP を重要アカウントに使わず、ログイン前に ping0 と Scamalytics で詳しく確認してください。",
+    sugCloser:"近いノードを選んでください：地理的に近い地域（例：日本、韓国、シンガポール、台湾）を優先してください。海を越えるノードは遅延が本質的に高く、プロトコル変更より地域変更が効きます。",
+    sugPeak:"ピーク時間を避けるか、時間帯を変えて確認してください：20–23時が最も混雑します。同じノードを別の時間に再テストし、ピーク時だけ遅いなら経路混雑なので、人気の低いノードや地域に替えてください。",
+    sugBaseline:"原因を切り分けてください：VPN を切ってローカル速度を基準として測ってください。ローカルも遅い場合は回線／Wi-Fi／電波の問題です（ルーターに近づく、5GHz、有線）。ローカルが速く VPN が遅い場合はノードの問題なので替えてください。",
+    sugSites:"接続できないサイトをこのノードで無理に使わないでください：地域や IP を替えて再テストしてください。ブロックされているのは IP で、端末ではありません。",
+    sugCompare:"決める前に比較してください：同じ時間帯に2–3ノードをテストし、下の比較記録を使ってください。純度が高く、遅延が低く、ダウンロードが速いものをメインに選んでください。",
+    sugKeep:"このノードをメインとして残せます。夜のピーク時間に一度再テストし、結果を比較記録に残しておくと、後で遅くなったときに根拠になります。",
+    evalCaveat:"注：この評価は今回1回のテストに基づきます。速度は Cloudflare 経由の測定で、すべてのサイトやゲームサーバーと同じではありません。ゲーム遅延はゲーム内表示を信頼してください。ノード性能は時間と負荷で変わるため、重要な利用前に再テストしてください。"
+  },
+  ko:{
+    evalTitle:"솔직한 평가와 조언", evalTag:"이번 실측만 근거로, 과장 없음",
+    evalDesc:"여기서는 실제로 측정한 것만 사용합니다: 순도, 프록시 표시, 지연 시간, 지터, 다운로드/업로드, 사이트 연결성, 누출. 측정하지 않은 것은 추측하지 않고 판정 불가로 표시합니다.",
+    evalWaiting:"아직 데이터가 없습니다. 테스트 시작을 실행하면 여기에 평가가 표시됩니다.",
+    evalNoIp:"출구 IP를 측정할 수 없어 이 노드를 평가할 수 없습니다. VPN이 연결되고 페이지가 열리는지 확인한 뒤 다시 테스트하세요. 연결 자체가 안 되는 것만으로도 이 노드는 지금 쓸 수 없습니다.",
+    evalPartial:"현재는 출구와 순도 데이터만 있고 속도 테스트는 아직 없습니다. IP 품질은 평가할 수 있지만 동영상과 게임 결론은 낼 수 없습니다. 전체 테스트로 전체 그림을 확인하세요.",
+    evalSpeedOnly:"현재는 속도 데이터만 있고 출구와 순도는 측정되지 않아 IP 품질과 계정 위험을 판정할 수 없습니다.",
+    evalProvisional:"데이터가 불완전하므로 이는 잠정 등급이며 전체 테스트 후 업데이트됩니다.",
+    overallScore:"종합 {score}/100",
+    gradeExcellent:"우수", gradeGood:"양호", gradeFair:"보통", gradePoor:"나쁨", gradeBad:"매우 나쁨",
+    sumExcellent:"이 노드는 이번에 정말 좋은 결과를 냈습니다. 속도와 IP 품질 모두 합격이라 메인 노드로 써도 됩니다.",
+    sumGood:"이 노드는 전체적으로 쓸 수 있고 심각한 결함이 없습니다. 일상 사용은 괜찮고 일부는 더 좋아질 수 있습니다.",
+    sumFair:"이 노드는 작동하지만 분명한 약점이 있습니다. 가끔 쓰는 것은 괜찮지만 메인으로 정하기 전에 여러 노드를 비교하세요.",
+    sumPoor:"이 노드는 이번 결과가 나쁘고 약점이 뚜렷합니다. 참지 말고 노드를 바꾸세요.",
+    sumBad:"이 노드는 이번에 나빠서 계속 쓸 가치가 없습니다. 노드를 바꿔 다시 테스트하면 차이를 바로 알 수 있습니다.",
+    evalDataLine:"순도 {purity} · 지연 시간 {ping} ms · 지터 {jitter} ms · ↓{down} Mbps · ↑{up} Mbps · 도달 가능 사이트 {ok}/{total}",
+    suitTitle:"무엇에 적합한가", useVideo:"동영상 시청", useGame:"게임", useChat:"채팅·소셜", useAi:"AI 도구 / 업무", useAccount:"중요 계정 로그인",
+    fitYes:"적합", fitMaybe:"겨우 가능", fitNo:"부적합", fitUnknown:"판정 불가",
+    rNoSpeed:"속도를 아직 테스트하지 않아 판정 불가",
+    rVideo4k:"다운로드 {v} Mbps — 4K에도 충분", rVideo1080:"다운로드 {v} Mbps — 1080p는 부드럽고 4K는 버퍼링 가능",
+    rVideo720:"다운로드 {v} Mbps — 720p 정도가 한계", rVideoLow:"다운로드가 {v} Mbps뿐 — 동영상이 자주 멈춥니다",
+    rGameGood:"지연 시간 {ping} ms, 지터 {jitter} ms — 반응이 빠릅니다", rGameMaybe:"지연 시간 {ping} ms, 지터 {jitter} ms — 캐주얼 게임은 가능, 경쟁 게임은 불리합니다",
+    rGameBad:"지연 시간 {ping} ms, 지터 {jitter} ms — 게임이 눈에 띄게 늦거나 끊깁니다",
+    rChatGood:"지연 시간 {ping} ms — 메시지와 피드가 즉각적입니다", rChatMaybe:"지연 시간 {ping} ms — 채팅은 되지만 사진/동영상 전송은 느립니다",
+    rChatBad:"지연 시간 {ping} ms — 채팅도 로딩이 돌 수 있습니다",
+    rAiGood:"ChatGPT 도달 가능, 지연 시간 {ping} ms — 일상 사용에 문제 없음", rAiBlocked:"이 노드에서는 ChatGPT에 연결할 수 없습니다",
+    rAiSlow:"ChatGPT에는 도달하지만 지연 시간이 {ping} ms — 답변이 느리게 느껴집니다", rAiUnknown:"사이트 연결성이 아직 끝나지 않아 판정 불가",
+    rAcctGood:"순도 {v}이고 프록시로 표시되지 않음 — 비교적 안전합니다(위험 검사가 절대 없다는 보장은 없음)",
+    rAcctMaybe:"순도 {v}는 깨끗하지 않아 중요 로그인에서 인증을 요구할 수 있습니다",
+    rAcctFlagged:"이미 프록시 / VPN으로 표시됨 — 중요 계정은 위험 검사를 거의 확실히 유발합니다. 피하세요",
+    rAcctLow:"순도가 {v}뿐 — 중요 계정에 위험하고 제한이나 차단을 받기 쉽습니다",
+    rAcctUnknown:"순도를 아직 테스트하지 않아 판정 불가",
+    weakTitle:"약점", weakNone:"이번에는 뚜렷한 약점이 없습니다. 하지만 한 번의 테스트로는 저녁 피크 시간을 알 수 없으니 20–23시에 다시 테스트해 확인하세요.",
+    weakLatency:"지연 시간이 높음({v} ms) — 페이지와 게임 동작이 둔하게 느껴집니다",
+    weakJitter:"지터가 큼({v} ms) — 지연 시간이 오르내려 게임과 통화가 끊깁니다",
+    weakDown:"다운로드가 낮음({v} Mbps) — 고화질 동영상과 파일 다운로드가 느립니다",
+    weakUp:"업로드가 낮음({v} Mbps) — 동영상 게시, 스트리밍, 파일 전송이 느립니다",
+    weakPurity:"순도가 낮음({v}) — 인증 코드와 속도 제한을 받기 쉽습니다",
+    weakFlagged:"프록시 목록에서 프록시 / VPN으로 표시됨 — 사이트가 바로 알 수 있습니다",
+    weakHosting:"데이터센터 / 호스팅 IP로 가정용 회선이 아니어서 사이트 위험 검사가 더 엄격합니다",
+    weakSites:"연결할 수 없는 사이트: {sites}. 노드 IP가 차단됐을 가능성이 크며 속도 문제가 아닙니다",
+    weakSlowSites:"연결되지만 느린 사이트가 있습니다(2.5초 초과) — 경로 품질이 보통 수준입니다",
+    weakRtc:"WebRTC가 실제 IP를 누출할 수 있음 — 실제 개인정보 위험입니다",
+    weakDual:"IPv4와 IPv6 출구가 모두 있어 VPN이 IPv4만 프록시하면 IPv6가 우회할 수 있습니다",
+    weakTz:"브라우저 시간대와 IP 시간대가 달라 사이트가 당신이 IP 위치에 있지 않음을 알 수 있습니다",
+    weakNoSpeed:"속도를 아직 테스트하지 않아 속도 약점을 판정할 수 없습니다",
+    suggestTitle:"개선 방법",
+    sugFull:"먼저 전체 테스트(출구, 순도, 속도, 연결성, 누출)를 실행하세요. 데이터가 완전해야 평가를 신뢰할 수 있습니다.",
+    sugRtc:"먼저 WebRTC 누출을 고치세요: VPN에서 누출 방지 / 킬 스위치를 켜거나 브라우저 설정에서 WebRTC를 끄고, 다시 테스트해 사라졌는지 확인하세요.",
+    sugDual:"듀얼 출구를 처리하세요: VPN에서 IPv6 프록시를 켜거나 시스템/라우터에서 IPv6를 꺼서 우회를 막으세요.",
+    sugTz:"시간대 불일치가 중요하면 휴대폰 시간대를 노드 위치로 맞추세요. 그렇지 않으면 무시해도 됩니다.",
+    sugCleanIp:"더 깨끗한 IP를 사용하세요: 가정용/네이티브 IP 노드를 우선하고 인기 있는 공유 데이터센터 노드를 피하세요. 표시된 IP를 중요 계정에 쓰지 말고 로그인 전에 ping0과 Scamalytics로 자세히 확인하세요.",
+    sugCloser:"가까운 노드를 고르세요: 지리적으로 가까운 지역(예: 일본, 한국, 싱가포르, 대만)을 우선하세요. 바다를 건너는 노드는 지연 시간이 본질적으로 높아 프로토콜 변경보다 지역 변경이 효과적입니다.",
+    sugPeak:"피크 시간을 피하거나 시간대를 바꿔 확인하세요: 20–23시가 가장 혼잡합니다. 같은 노드를 다른 시간에 다시 테스트하고 피크 때만 느리면 경로 혼잡이므로 덜 인기 있는 노드나 지역으로 바꾸세요.",
+    sugBaseline:"누구 문제인지 구분하세요: VPN을 끄고 로컬 속도를 기준으로 측정하세요. 로컬도 느리면 회선/Wi-Fi/신호 문제입니다(라우터에 가까이, 5GHz, 유선). 로컬은 빠르고 VPN이 느리면 노드 문제이므로 바꾸세요.",
+    sugSites:"연결할 수 없는 사이트를 이 노드에서 억지로 쓰지 마세요: 지역이나 IP를 바꿔 다시 테스트하세요. 차단된 것은 IP이지 기기가 아닙니다.",
+    sugCompare:"결정하기 전에 비교하세요: 같은 시간대에 2–3개 노드를 테스트하고 아래 비교 기록을 사용하세요. 순도가 높고 지연 시간이 낮고 다운로드가 빠른 것을 메인으로 고르세요.",
+    sugKeep:"이 노드를 메인으로 유지할 수 있습니다. 저녁 피크 시간에 한 번 다시 테스트하고 결과를 비교 기록에 남겨 두면 나중에 느려질 때 근거가 됩니다.",
+    evalCaveat:"참고: 이 평가는 이번 한 번의 테스트를 근거로 합니다. 속도는 Cloudflare를 통해 측정되며 모든 웹사이트나 게임 서버와 같지 않습니다. 게임 지연 시간은 게임 내 표시를 신뢰하세요. 노드 성능은 시간과 부하에 따라 변하므로 중요한 사용 전에 다시 테스트하세요."
+  },
+  ru:{
+    evalTitle:"Честная оценка и советы", evalTag:"Только по этому тесту — без преувеличений",
+    evalDesc:"Здесь используется только реально измеренное: чистота, метки прокси, задержка, джиттер, загрузка/отдача, доступность сайтов и утечки. Неизмеренное называется неизвестным, а не угадывается.",
+    evalWaiting:"Данных пока нет. Запустите тест, и оценка появится здесь.",
+    evalNoIp:"Выходной IP измерить не удалось, поэтому узел оценить нельзя. Подтвердите, что VPN подключён и страницы открываются, затем повторите тест. Сама невозможность подключиться уже означает, что узел сейчас непригоден.",
+    evalPartial:"Пока есть только данные о выходе и чистоте — теста скорости ещё нет. Качество IP оценить можно, а выводы о видео и играх — нельзя. Запустите полный тест для полной картины.",
+    evalSpeedOnly:"Пока есть только данные о скорости — выход и чистота не измерены, поэтому качество IP и риск для аккаунтов определить нельзя.",
+    evalProvisional:"Данные неполные; это предварительная оценка, она обновится после полного теста.",
+    overallScore:"Итого {score}/100",
+    gradeExcellent:"Отлично", gradeGood:"Хорошо", gradeFair:"Средне", gradePoor:"Плохо", gradeBad:"Очень плохо",
+    sumExcellent:"Этот узел в этот раз действительно показал хороший результат — скорость и качество IP проходят. Подходит как основной.",
+    sumGood:"Этот узел в целом пригоден, серьёзных недостатков нет. Для повседневного использования подходит, кое-что можно улучшить.",
+    sumFair:"Этот узел работает, но у него есть явные слабые места. Иногда использовать можно; перед выбором основным сравните несколько узлов.",
+    sumPoor:"Этот узел в этот раз показал плохой результат с очевидными слабыми местами. Смените узел, а не терпите.",
+    sumBad:"Этот узел в этот раз плохой и не стоит сохранения. Смените узел и повторите тест — разница обычно видна сразу.",
+    evalDataLine:"Чистота {purity} · Задержка {ping} мс · Джиттер {jitter} мс · ↓{down} Мбит/с · ↑{up} Мбит/с · Доступно сайтов {ok}/{total}",
+    suitTitle:"Для чего подходит", useVideo:"Видео", useGame:"Игры", useChat:"Чат и соцсети", useAi:"AI-инструменты / работа", useAccount:"Вход в важные аккаунты",
+    fitYes:"Подходит", fitMaybe:"На грани", fitNo:"Не подходит", fitUnknown:"Неизвестно",
+    rNoSpeed:"Скорость ещё не тестировалась — определить нельзя",
+    rVideo4k:"Загрузка {v} Мбит/с — хватает даже для 4K", rVideo1080:"Загрузка {v} Мбит/с — плавное 1080p, 4K может буферизоваться",
+    rVideo720:"Загрузка {v} Мбит/с — стабильно только около 720p", rVideoLow:"Загрузка всего {v} Мбит/с — видео будет часто буферизоваться",
+    rGameGood:"Задержка {ping} мс, джиттер {jitter} мс — отзывчиво", rGameMaybe:"Задержка {ping} мс, джиттер {jitter} мс — казуальные игры можно, соревновательные пострадают",
+    rGameBad:"Задержка {ping} мс, джиттер {jitter} мс — игры будут заметно тормозить или отключаться",
+    rChatGood:"Задержка {ping} мс — сообщения и ленты ощущаются мгновенными", rChatMaybe:"Задержка {ping} мс — чат работает, отправка фото/видео будет медленной",
+    rChatBad:"Задержка {ping} мс — даже чат может зависать",
+    rAiGood:"ChatGPT доступен при {ping} мс — для повседневного использования подходит", rAiBlocked:"ChatGPT недоступен на этом узле",
+    rAiSlow:"ChatGPT доступен, но задержка {ping} мс — ответы будут казаться медленными", rAiUnknown:"Проверка доступности сайтов ещё не завершена — определить нельзя",
+    rAcctGood:"Чистота {v} и нет метки прокси — относительно безопасно (гарантии отсутствия проверок всё равно нет)",
+    rAcctMaybe:"Чистота {v} не является чистой — важные входы могут вызвать проверку",
+    rAcctFlagged:"Уже отмечен как прокси / VPN — важные аккаунты почти наверняка вызовут проверки риска. Избегайте",
+    rAcctLow:"Чистота всего {v} — рискованно для важных аккаунтов, легко получить ограничение или бан",
+    rAcctUnknown:"Чистота ещё не тестировалась — определить нельзя",
+    weakTitle:"Слабые места", weakNone:"В этот раз очевидных слабых мест нет. Но один тест ничего не говорит о вечернем пике — повторите тест с 20 до 23 часов для подтверждения.",
+    weakLatency:"Задержка высокая ({v} мс) — страницы и игровые действия будут ощущаться вялыми",
+    weakJitter:"Джиттер высокий ({v} мс) — задержка скачет, игры и звонки будут прерываться",
+    weakDown:"Загрузка низкая ({v} Мбит/с) — HD-видео и скачивание файлов будут медленными",
+    weakUp:"Отдача низкая ({v} Мбит/с) — публикация видео, стриминг и отправка файлов будут медленными",
+    weakPurity:"Чистота низкая ({v}) — капчи и ограничения скорости вероятнее",
+    weakFlagged:"Отмечен списками как прокси / VPN — сайты сразу это видят",
+    weakHosting:"IP дата-центра / хостинга, а не домашнее подключение — сайты применяют к такому типу более строгие проверки",
+    weakSites:"Эти сайты недоступны: {sites}. IP узла, вероятно, заблокирован ими; это не проблема скорости",
+    weakSlowSites:"Некоторые сайты подключаются, но медленно (более 2,5 с) — качество маршрута посредственное",
+    weakRtc:"WebRTC может раскрывать ваш реальный IP — реальный риск для конфиденциальности",
+    weakDual:"Есть выходы и IPv4, и IPv6; если VPN проксирует только IPv4, IPv6 может обойти его",
+    weakTz:"Часовой пояс браузера отличается от часового пояса IP — сайты видят, что вы не там, где находится IP",
+    weakNoSpeed:"Скорость ещё не тестировалась — слабые места по скорости определить нельзя",
+    suggestTitle:"Как улучшить",
+    sugFull:"Сначала запустите полный тест (выход, чистота, скорость, доступность, утечки). Оценка надёжна только при полных данных.",
+    sugRtc:"Сначала исправьте утечку WebRTC: включите защиту от утечек / kill switch в VPN или отключите WebRTC в настройках браузера, затем повторите тест и убедитесь, что утечка исчезла.",
+    sugDual:"Обработайте двойной выход: включите проксирование IPv6 в VPN или отключите IPv6 в системе/роутере, чтобы он не мог обойти VPN.",
+    sugTz:"Если несовпадение часового пояса важно, установите на телефоне часовой пояс узла; иначе его можно игнорировать.",
+    sugCleanIp:"Используйте более чистый IP: предпочитайте домашние / нативные IP-узлы и избегайте популярных общих узлов дата-центров. Никогда не используйте отмеченный IP для важных аккаунтов и перед входом подробно проверьте через ping0 и Scamalytics.",
+    sugCloser:"Выберите более близкий узел: предпочитайте географически близкие регионы (например, Японию, Корею, Сингапур или Тайвань). Трансокеанские узлы имеют заведомо высокую задержку — смена региона помогает больше, чем смена протокола.",
+    sugPeak:"Избегайте пиковых часов или проверяйте в другое время: с 20 до 23 часов самая большая нагрузка. Повторите тест того же узла в другое время; если тормозит только в пик, маршрут перегружен — перейдите на менее популярный узел или регион.",
+    sugBaseline:"Определите, чья это проблема: отключите VPN и измерьте локальную скорость как базу. Если локально тоже медленно, дело в подключении/Wi-Fi/сигнале (ближе к роутеру, 5 ГГц или провод). Если локально быстро, а VPN медленно, дело в узле — смените его.",
+    sugSites:"Не боритесь с недоступными сайтами на этом узле: смените регион или IP и повторите тест. Заблокирован IP, а не ваше устройство.",
+    sugCompare:"Сравните перед решением: протестируйте 2–3 узла в одно время и используйте записи сравнения ниже. Выберите основным узел с высокой чистотой, низкой задержкой и быстрой загрузкой.",
+    sugKeep:"Этот узел можно оставить основным. Повторите тест один раз в вечерний пик и сохраните результат в записях сравнения, чтобы было доказательство, если позже станет медленно.",
+    evalCaveat:"Примечание: оценка основана на этом одном тесте. Скорость измеряется через Cloudflare, что не равно каждому сайту или игровому серверу; для игр доверяйте внутриигровому отображению задержки. Производительность узла меняется со временем и нагрузкой — повторите тест перед важным использованием."
+  }
+  };
+  for (var _lk in I18N_EVAL) for (var _kk in I18N_EVAL[_lk]) I18N[_lk][_kk] = I18N_EVAL[_lk][_kk];
+
+  /* 评论区文案（并入 I18N，跟随语言切换；讨论由 GitHub Issues 承载） */
+  var I18N_CMT = {
+  zh:{
+    cmtJump:"评论区", cmtTitle:"评论区 · 讨论与建议", cmtTag:"公开讨论",
+    cmtDesc:"测完说说这个节点卡不卡，也可以提建议、留改进想法。留言会发到开源仓库的 GitHub Issues，大家都能看到和回复；发表需要登录 GitHub。",
+    cmtCatLabel:"类型", catDiscuss:"讨论", catLag:"节点卡顿反馈", catSuggest:"功能建议", catImprove:"改进想法", catBug:"问题反馈",
+    cmtTextLabel:"留言", cmtPlaceholder:"例如：日本节点晚上刷视频有点卡，延迟大概… / 希望加一个…功能",
+    promptLag:"这个节点卡不卡：", promptSuggest:"建议加个功能：", promptImprove:"改进想法：",
+    cmtAttach:"附带本次测试摘要（节点、纯净度、网速，不含 IP）",
+    cmtPost:"去 GitHub 发表 ↗", cmtCopy:"复制留言", cmtAll:"查看全部讨论 ↗",
+    cmtPrivacy:"公开留言，别发真实 IP、账号密码、订阅链接等隐私。点发表后会打开 GitHub 并预填好，确认无误再提交。",
+    cmtRecent:"最近讨论", cmtRefresh:"刷新", cmtLoading:"正在加载讨论…",
+    cmtEmpty:"还没有讨论，来发第一条吧。",
+    cmtError:"暂时拉不到讨论列表，可能是网络或 GitHub 限流。点「查看全部讨论」可以直接去看，或稍后刷新。",
+    cmtReplies:"{n} 条回复", cmtOpen:"进行中", cmtClosed:"已关闭",
+    cmtEmptyToast:"先写点内容再发表", cmtCopied:"留言已复制",
+    cmtFrom:"来自 VPN 节点测试页", cmtSummary:"本次测试摘要（不含 IP）"
+  },
+  "zh-TW":{
+    cmtJump:"留言區", cmtTitle:"留言區 · 討論與建議", cmtTag:"公開討論",
+    cmtDesc:"測完說說這個節點卡不卡，也可以提建議、留改進想法。留言會發到開源倉庫的 GitHub Issues，大家都能看到和回覆；發表需要登入 GitHub。",
+    cmtCatLabel:"類型", catDiscuss:"討論", catLag:"節點卡頓回饋", catSuggest:"功能建議", catImprove:"改進想法", catBug:"問題回饋",
+    cmtTextLabel:"留言", cmtPlaceholder:"例如：日本節點晚上刷影片有點卡，延遲大概… / 希望加一個…功能",
+    promptLag:"這個節點卡不卡：", promptSuggest:"建議加個功能：", promptImprove:"改進想法：",
+    cmtAttach:"附帶本次測試摘要（節點、純淨度、網速，不含 IP）",
+    cmtPost:"去 GitHub 發表 ↗", cmtCopy:"複製留言", cmtAll:"查看全部討論 ↗",
+    cmtPrivacy:"公開留言，別發真實 IP、帳號密碼、訂閱連結等隱私。點發表後會打開 GitHub 並預填好，確認無誤再提交。",
+    cmtRecent:"最近討論", cmtRefresh:"重新整理", cmtLoading:"正在載入討論…",
+    cmtEmpty:"還沒有討論，來發第一條吧。",
+    cmtError:"暫時拉不到討論列表，可能是網路或 GitHub 限流。點「查看全部討論」可以直接去看，或稍後重新整理。",
+    cmtReplies:"{n} 條回覆", cmtOpen:"進行中", cmtClosed:"已關閉",
+    cmtEmptyToast:"先寫點內容再發表", cmtCopied:"留言已複製",
+    cmtFrom:"來自 VPN 節點測試頁", cmtSummary:"本次測試摘要（不含 IP）"
+  },
+  en:{
+    cmtJump:"Comments", cmtTitle:"Comments · Discussion & Ideas", cmtTag:"Public",
+    cmtDesc:"Say whether this node lags, suggest features, or leave improvement ideas. Comments go to the open-source repo's GitHub Issues where everyone can read and reply; posting needs a GitHub login.",
+    cmtCatLabel:"Type", catDiscuss:"Discussion", catLag:"Node lag report", catSuggest:"Feature suggestion", catImprove:"Improvement idea", catBug:"Bug report",
+    cmtTextLabel:"Comment", cmtPlaceholder:"e.g. The Japan node lags for video at night, latency around… / Please add a … feature",
+    promptLag:"Does this node lag: ", promptSuggest:"Feature suggestion: ", promptImprove:"Improvement idea: ",
+    cmtAttach:"Attach this test summary (node, purity, speed — no IP)",
+    cmtPost:"Post on GitHub ↗", cmtCopy:"Copy comment", cmtAll:"View all discussions ↗",
+    cmtPrivacy:"This is public — do not post your real IP, passwords or subscription links. Posting opens GitHub pre-filled; check it before submitting.",
+    cmtRecent:"Recent discussions", cmtRefresh:"Refresh", cmtLoading:"Loading discussions…",
+    cmtEmpty:"No discussions yet — be the first to post.",
+    cmtError:"Could not load the discussion list (network or GitHub rate limit). Use “View all discussions” or refresh later.",
+    cmtReplies:"{n} replies", cmtOpen:"Open", cmtClosed:"Closed",
+    cmtEmptyToast:"Write something first", cmtCopied:"Comment copied",
+    cmtFrom:"From the VPN Node Test page", cmtSummary:"This test summary (no IP)"
+  },
+  ja:{
+    cmtJump:"コメント", cmtTitle:"コメント · 議論と提案", cmtTag:"公開",
+    cmtDesc:"このノードが重いかどうか、機能の提案、改善アイデアを書いてください。コメントはオープンソースリポジトリの GitHub Issues に投稿され、誰でも読んで返信できます。投稿には GitHub ログインが必要です。",
+    cmtCatLabel:"種類", catDiscuss:"議論", catLag:"ノードの重さ報告", catSuggest:"機能提案", catImprove:"改善アイデア", catBug:"不具合報告",
+    cmtTextLabel:"コメント", cmtPlaceholder:"例：日本のノードは夜に動画が少し重い、遅延は約… / …機能を追加してほしい",
+    promptLag:"このノードは重い？：", promptSuggest:"機能提案：", promptImprove:"改善アイデア：",
+    cmtAttach:"今回のテスト概要を添付（ノード・純度・速度、IP なし）",
+    cmtPost:"GitHub に投稿 ↗", cmtCopy:"コメントをコピー", cmtAll:"すべての議論を見る ↗",
+    cmtPrivacy:"公開コメントです。本当の IP、パスワード、購読リンクは書かないでください。投稿を押すと GitHub が入力済みで開くので、確認してから送信してください。",
+    cmtRecent:"最近の議論", cmtRefresh:"更新", cmtLoading:"議論を読み込み中…",
+    cmtEmpty:"まだ議論がありません。最初の投稿をどうぞ。",
+    cmtError:"議論リストを読み込めませんでした（ネットワークまたは GitHub の制限）。「すべての議論を見る」から確認するか、後で更新してください。",
+    cmtReplies:"返信 {n} 件", cmtOpen:"進行中", cmtClosed:"終了",
+    cmtEmptyToast:"まず内容を書いてください", cmtCopied:"コメントをコピーしました",
+    cmtFrom:"VPN ノードテストページから", cmtSummary:"今回のテスト概要（IP なし）"
+  },
+  ko:{
+    cmtJump:"댓글", cmtTitle:"댓글 · 토론과 제안", cmtTag:"공개",
+    cmtDesc:"이 노드가 느린지, 기능 제안, 개선 아이디어를 남겨 주세요. 댓글은 오픈소스 저장소의 GitHub Issues에 게시되어 누구나 보고 답할 수 있으며, 게시하려면 GitHub 로그인이 필요합니다.",
+    cmtCatLabel:"유형", catDiscuss:"토론", catLag:"노드 느림 신고", catSuggest:"기능 제안", catImprove:"개선 아이디어", catBug:"문제 신고",
+    cmtTextLabel:"댓글", cmtPlaceholder:"예: 일본 노드는 밤에 동영상이 조금 느리고 지연 시간은 약… / …기능을 추가해 주세요",
+    promptLag:"이 노드 느린가요: ", promptSuggest:"기능 제안: ", promptImprove:"개선 아이디어: ",
+    cmtAttach:"이번 테스트 요약 첨부(노드, 순도, 속도 — IP 제외)",
+    cmtPost:"GitHub에 게시 ↗", cmtCopy:"댓글 복사", cmtAll:"전체 토론 보기 ↗",
+    cmtPrivacy:"공개 댓글입니다. 실제 IP, 비밀번호, 구독 링크는 올리지 마세요. 게시를 누르면 GitHub가 미리 채워진 상태로 열리니 확인 후 제출하세요.",
+    cmtRecent:"최근 토론", cmtRefresh:"새로고침", cmtLoading:"토론을 불러오는 중…",
+    cmtEmpty:"아직 토론이 없습니다. 첫 글을 남겨 보세요.",
+    cmtError:"토론 목록을 불러오지 못했습니다(네트워크 또는 GitHub 제한). “전체 토론 보기”로 확인하거나 나중에 새로고침하세요.",
+    cmtReplies:"답글 {n}개", cmtOpen:"진행 중", cmtClosed:"종료",
+    cmtEmptyToast:"먼저 내용을 작성하세요", cmtCopied:"댓글이 복사되었습니다",
+    cmtFrom:"VPN 노드 테스트 페이지에서", cmtSummary:"이번 테스트 요약(IP 제외)"
+  },
+  ru:{
+    cmtJump:"Комментарии", cmtTitle:"Комментарии · Обсуждение и идеи", cmtTag:"Публично",
+    cmtDesc:"Напишите, тормозит ли этот узел, предложите функцию или идею улучшения. Комментарии попадают в GitHub Issues открытого репозитория, где все могут читать и отвечать; для публикации нужен вход в GitHub.",
+    cmtCatLabel:"Тип", catDiscuss:"Обсуждение", catLag:"Сообщение о тормозах узла", catSuggest:"Предложение функции", catImprove:"Идея улучшения", catBug:"Сообщение о проблеме",
+    cmtTextLabel:"Комментарий", cmtPlaceholder:"Например: японский узел вечером тормозит на видео, задержка около… / Добавьте функцию…",
+    promptLag:"Тормозит ли этот узел: ", promptSuggest:"Предложение функции: ", promptImprove:"Идея улучшения: ",
+    cmtAttach:"Приложить сводку этого теста (узел, чистота, скорость — без IP)",
+    cmtPost:"Опубликовать на GitHub ↗", cmtCopy:"Копировать комментарий", cmtAll:"Все обсуждения ↗",
+    cmtPrivacy:"Это публично — не публикуйте реальный IP, пароли и ссылки подписки. Публикация откроет GitHub с заполненным текстом; проверьте перед отправкой.",
+    cmtRecent:"Недавние обсуждения", cmtRefresh:"Обновить", cmtLoading:"Загрузка обсуждений…",
+    cmtEmpty:"Обсуждений пока нет — напишите первое.",
+    cmtError:"Не удалось загрузить список обсуждений (сеть или лимит GitHub). Откройте «Все обсуждения» или обновите позже.",
+    cmtReplies:"Ответов: {n}", cmtOpen:"Открыто", cmtClosed:"Закрыто",
+    cmtEmptyToast:"Сначала напишите что-нибудь", cmtCopied:"Комментарий скопирован",
+    cmtFrom:"Со страницы теста VPN-узлов", cmtSummary:"Сводка этого теста (без IP)"
+  }
+  };
+  for (var _cl in I18N_CMT) for (var _ck in I18N_CMT[_cl]) I18N[_cl][_ck] = I18N_CMT[_cl][_ck];
+  var LOCALES = {zh:"zh-CN", "zh-TW":"zh-TW", en:"en-US", ja:"ja-JP", ko:"ko-KR", ru:"ru-RU"};
+  var lang = "zh";
+  function t(key, vars){
+    var s = (I18N[lang] && I18N[lang][key]) || I18N.zh[key] || key;
+    if (vars && vars.msgKey) vars = Object.assign({}, vars, {msg:t(vars.msgKey)});
+    if (vars) for (var k in vars) s = s.split("{" + k + "}").join(String(vars[k]));
+    return s;
+  }
+  function detectLang(){
+    var list = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || ""];
+    for (var i = 0; i < list.length; i++) {
+      var l = String(list[i]).toLowerCase();
+      if (l.indexOf("zh-tw") === 0 || l.indexOf("zh-hk") === 0 || l.indexOf("zh-mo") === 0 || l.indexOf("zh-hant") === 0) return "zh-TW";
+      if (l.indexOf("zh") === 0) return "zh";
+      if (l.indexOf("ja") === 0) return "ja";
+      if (l.indexOf("ko") === 0) return "ko";
+      if (l.indexOf("ru") === 0) return "ru";
+      if (l.indexOf("en") === 0) return "en";
+    }
+    return "zh";
+  }
+  function timeStr(d){
+    return (d || new Date()).toLocaleTimeString(LOCALES[lang], {hour12:false});
+  }
+
   var state = {
     ip:null, ipv4:null, ipv6:null, loc:"", countryCode:"", isp:"", asn:"", type:"",
-    colo:"", tz:"", warp:false, proxy:"", proxyClass:"", proxyDetail:"",
-    purity:null, verdict:"", ping:null, jitter:null, down:null, up:null,
-    running:false, records:[]
+    colo:"", tz:"", warp:false, proxyCode:"", proxySrc:{black:null, free:null},
+    purity:null, ping:null, jitter:null, down:null, up:null,
+    running:false, records:[], quickState:"idle", who:null, trace:{},
+    signalRows:null, rtcData:null, exitTime:null, resultTime:null,
+    status:{kind:"", key:"statusInit", vars:null},
+    dialPhase:{key:"ready", vars:null},
+    speedPhase:{key:"speedIdle", vars:null, pct:0}, siteResults:[null,null,null,null,null,null]
   };
 
   function toast(msg){
-    var t = $("toast"); t.textContent = msg; t.classList.add("show");
-    clearTimeout(t._h); t._h = setTimeout(function(){ t.classList.remove("show"); }, 2400);
+    var el = $("toast"); el.textContent = msg; el.classList.add("show");
+    clearTimeout(el._h); el._h = setTimeout(function(){ el.classList.remove("show"); }, 2400);
   }
-  function setStatus(kind, text){
+  function setStatus(kind, key, vars){
+    state.status = {kind:kind, key:key, vars:vars || null};
     $("statusDot").className = "dot" + (kind ? " " + kind : "");
-    $("statusText").textContent = text;
+    $("statusText").textContent = t(key, vars);
   }
   function fetchT(url, opts, timeoutMs){
     opts = opts || {}; timeoutMs = timeoutMs || 10000;
@@ -329,13 +1476,13 @@
     });
   }
   function getJSON(url, timeoutMs){
-    return fetchT(url, {}, timeoutMs).then(function(r){
+    return fetchT(url, {priority:"high"}, timeoutMs).then(function(r){
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
     });
   }
   function getText(url, timeoutMs){
-    return fetchT(url, {}, timeoutMs).then(function(r){
+    return fetchT(url, {priority:"high"}, timeoutMs).then(function(r){
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.text();
     });
@@ -350,13 +1497,23 @@
       return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
     });
   }
+  function typeName(code){ return code ? (I18N[lang]["type_" + code] || I18N.zh["type_" + code] || code) : t("typeUnknown"); }
+  function verdictOf(score){
+    return score >= 85 ? t("verdict85") : score >= 70 ? t("verdict70") :
+           score >= 50 ? t("verdict50") : score >= 30 ? t("verdict30") : t("verdict0");
+  }
+  function proxyText(code){
+    return code === "flagged" ? t("proxyFlagged") : code === "clean" ? t("proxyClean") :
+           code === "partial" ? t("proxyPartial") : code === "unknown" ? t("proxyUnknown") : t("proxyUnjudged");
+  }
 
-  /* ---------- 仪表盘指针 ---------- */
+  /* ---------- 仪表盘指针（rAF + transform，节流更新文字） ---------- */
   var DIAL_MARKS = [0,5,10,20,50,100,200,500,1000,2000,5000];
   var DIAL_LABELS = ["0","5","10","20","50","100","200","500","1G","2G","5G"];
-  var dial = { frac:0, target:0, raf:null, live:false };
+  var dial = { frac:0, target:0, raf:null, live:false, shown:"" };
   var dialReduce = false;
   try { dialReduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch(e){}
+  var needleEl = null, progEl = null, dialValueEl = null, dialPhaseEl = null;
 
   function dialFracOf(v){
     if (v == null || !isFinite(v) || v <= 0) return 0;
@@ -379,10 +1536,12 @@
     return a === 0 ? b * f : a * Math.pow(b / a, f);
   }
   function dialDraw(){
-    var rot = -135 + 270 * dial.frac;
-    $("dialNeedle").setAttribute("transform", "rotate(" + rot.toFixed(2) + " 210 190)");
-    $("dialProg").setAttribute("stroke-dashoffset", (744.5 * (1 - dial.frac)).toFixed(1));
-    if (dial.live) $("dialValue").textContent = fmt(dialValueOf(dial.frac));
+    needleEl.style.transform = "rotate(" + (-135 + 270 * dial.frac).toFixed(2) + "deg)";
+    progEl.setAttribute("stroke-dashoffset", (744.5 * (1 - dial.frac)).toFixed(1));
+    if (dial.live) {
+      var s = fmt(dialValueOf(dial.frac));
+      if (s !== dial.shown) { dial.shown = s; dialValueEl.textContent = s; }
+    }
   }
   function dialAnimate(){
     if (dial.raf) return;
@@ -390,22 +1549,26 @@
       dial.raf = null;
       var diff = dial.target - dial.frac;
       if (Math.abs(diff) < 0.0008) { dial.frac = dial.target; dialDraw(); return; }
-      dial.frac += diff * 0.12;
+      dial.frac += diff * 0.16;
       dialDraw();
       dial.raf = requestAnimationFrame(step);
     };
     dial.raf = requestAnimationFrame(step);
   }
-  // value: 当前网速 Mbps（null 表示无读数）；phase: 指针下方阶段文字
-  function setGauge(value, phase){
-    if (phase) $("dialPhase").textContent = phase;
+  function setGauge(value, phaseKey, phaseVars){
+    if (phaseKey) {
+      state.dialPhase = {key:phaseKey, vars:phaseVars || null};
+      dialPhaseEl.textContent = t(phaseKey, phaseVars);
+    }
     dial.live = value != null;
-    if (!dial.live) $("dialValue").textContent = "--";
+    if (!dial.live && dial.shown !== "--") { dial.shown = "--"; dialValueEl.textContent = "--"; }
     dial.target = dialFracOf(value);
     if (dialReduce) { dial.frac = dial.target; dialDraw(); }
     else dialAnimate();
   }
-  (function buildDial(){
+  function buildDial(){
+    needleEl = $("dialNeedle"); progEl = $("dialProg");
+    dialValueEl = $("dialValue"); dialPhaseEl = $("dialPhase");
     var cx = 210, cy = 190, ticks = "", labels = "";
     for (var i = 0; i < DIAL_MARKS.length; i++) {
       var ang = (135 + 27 * i) * Math.PI / 180;
@@ -418,68 +1581,94 @@
     $("dialTicks").innerHTML = ticks;
     $("dialLabels").innerHTML = labels;
     dialDraw();
-  })();
+  }
 
-  var TYPE_CN = {
-    hosting:"机房 / 托管 IP", business:"商业宽带", isp:"运营商宽带",
-    residential:"住宅宽带", education:"教育网", government:"政务网"
-  };
+  /* ---------- 出口 IP + 纯净度（全部并行，谁先回谁先用） ---------- */
+  function firstIp(pV4, pTrace, pV6){
+    return new Promise(function(resolve){
+      var done = false, settled = 0;
+      function finish(ip){ if (!done) { done = true; resolve(ip || null); } }
+      function check(ip){
+        if (ip) finish(ip);
+        else if (++settled === 2) pV6.then(finish);
+      }
+      pV4.then(check);
+      pTrace.then(function(tr){ check(tr && tr.ip); });
+    });
+  }
 
-  /* ---------- 出口 IP + 纯净度 ---------- */
   function quickTest(){
-    setStatus("run", "正在检测出口 IP 和纯净度…");
-    if (state.down == null) setGauge(null, "正在检测出口 IP…");
-    state.proxy = ""; state.proxyClass = ""; state.proxyDetail = "";
-    $("resultTime").textContent = "测试中…";
-    $("resultIp").textContent = "检测中…";
-    $("resultIpSub").textContent = "正在获取出口地址";
-    $("resultProxy").textContent = "检测中…";
-    $("resultProxy").className = "rvalue";
-    $("resultProxySub").textContent = "正在查询代理 / VPN 标记";
-    $("resultNode").textContent = "检测中…";
-    $("resultNodeSub").textContent = "正在识别出口所在地与运营商";
-    var pV4 = getJSON(bust("https://api.ipify.org?format=json"), 9000)
+    state.quickState = "running";
+    setStatus("run", "statusQuick");
+    if (state.down == null) setGauge(null, "phaseIp");
+    state.proxyCode = ""; state.proxySrc = {black:null, free:null};
+    state.signalRows = null; state.purity = null;
+    renderResult(); renderPurity(); renderLeaks();
+
+    var pV4 = getJSON(bust("https://api.ipify.org?format=json"), 7000)
       .then(function(d){ return d.ip; }).catch(function(){ return null; });
-    var pV6 = getJSON(bust("https://api6.ipify.org?format=json"), 9000)
+    var pV6 = getJSON(bust("https://api6.ipify.org?format=json"), 7000)
       .then(function(d){ return d.ip; }).catch(function(){ return null; });
-    var pTrace = getText(bust("https://www.cloudflare.com/cdn-cgi/trace"), 9000)
-      .then(function(t){
+    var pTrace = getText(bust("https://www.cloudflare.com/cdn-cgi/trace"), 7000)
+      .then(function(txt){
         var m = {};
-        t.split("\n").forEach(function(line){
+        txt.split("\n").forEach(function(line){
           var i = line.indexOf("=");
           if (i > 0) m[line.slice(0, i)] = line.slice(i + 1);
         });
         return m;
       }).catch(function(){ return {}; });
 
-    return Promise.all([pV4, pV6, pTrace]).then(function(res){
-      state.ipv4 = res[0]; state.ipv6 = res[1];
-      var trace = res[2];
-      state.colo = trace.colo || "";
-      state.ip = state.ipv4 || state.ipv6 || trace.ip || null;
-      if (!state.ip) throw new Error("拿不到出口 IP，检查 VPN 是否连上");
-      return getJSON("https://ipwho.is/" + encodeURIComponent(state.ip), 10000)
-        .catch(function(){ return null; })
-        .then(function(who){
-          renderExit(who, trace);
-          return purityTest(who);
-        });
+    /* 关键提速：不等最慢的那个 IP 接口。v4 / Cloudflare 谁先报出出口 IP，
+       位置、代理库、主机名四路查询立刻并行发出，不再串行排队。 */
+    var pFirst = firstIp(pV4, pTrace, pV6);
+    var pWho = pFirst.then(function(ip){
+      return ip ? getJSON("https://ipwho.is/" + encodeURIComponent(ip), 8000).catch(function(){ return null; }) : null;
+    });
+    var pBlack = pFirst.then(function(ip){
+      return ip ? getText("https://blackbox.ipinfo.app/lookup/" + encodeURIComponent(ip), 8000)
+        .then(function(txt){ return txt.trim().toUpperCase(); }).catch(function(){ return null; }) : null;
+    });
+    var pFree = pFirst.then(function(ip){
+      return ip ? getJSON("https://freeipapi.com/api/json/" + encodeURIComponent(ip), 8000).catch(function(){ return null; }) : null;
+    });
+    var pIs = pFirst.then(function(ip){
+      return ip ? getJSON("https://api.ipapi.is/?q=" + encodeURIComponent(ip), 8000).catch(function(){ return null; }) : null;
+    });
+
+    return Promise.all([pV4, pV6, pTrace, pWho]).then(function(res){
+      state.ipv4 = res[0]; state.ipv6 = res[1]; state.trace = res[2] || {}; state.who = res[3];
+      state.colo = state.trace.colo || "";
+      state.ip = state.ipv4 || state.ipv6 || state.trace.ip || null;
+      if (!state.ip) { var e = new Error(t("errNoIp")); e.i18nKey = "errNoIp"; throw e; }
+      state.quickState = "done";
+      state.exitTime = new Date(); state.resultTime = new Date();
+      renderExit();
+      return Promise.all([pBlack, pFree, pIs]).then(function(r2){
+        computePurity(r2[0], r2[1], r2[2]);
+        state.resultTime = new Date();
+        renderResult(); renderPurity(); renderLeaks(); renderEval();
+      });
     }).then(function(){
-      renderLeaks();
-      if (state.down == null) setGauge(null, "准备就绪");
-      setStatus("ok", "出口与纯净度检测完成 · " + new Date().toLocaleTimeString("zh-CN", {hour12:false}));
+      if (state.down == null) setGauge(null, "ready");
+      setStatus("ok", "statusQuickDone", {time:timeStr()});
     }).catch(function(e){
-      state.ip = null;
-      if (state.down == null) setGauge(null, "出口检测失败，换个节点重试");
-      renderResult();
-      renderLeaks();
-      setStatus("err", "检测失败：" + e.message + "。确认 VPN 已连上、网络通畅后重试。");
-      $("exitIp").textContent = "检测失败";
-      $("signals").innerHTML = '<div class="sig"><span class="name">查询失败</span><span class="val">连不上检测接口，多半是节点不通或被墙，换个节点再测。</span><span class="pts na">—</span></div>';
+      state.ip = null; state.quickState = "failed";
+      if (state.down == null) setGauge(null, "phaseIpFail");
+      renderResult(); renderExit(); renderPurity(); renderLeaks(); renderEval();
+      setStatus("err", "statusFail", {msg:e.message, msgKey:e.i18nKey || null});
     });
   }
 
-  function renderExit(who, trace){
+  function renderExit(){
+    if (state.quickState === "failed") {
+      $("exitIp").textContent = t("exitFail");
+      $("exitLoc").textContent = ""; $("exitBadges").innerHTML = ""; $("ipTime").textContent = "";
+      ["kvIsp","kvAsn","kvV4","kvV6","kvColo","kvTz"].forEach(function(id){ $(id).textContent = "—"; });
+      return;
+    }
+    if (!state.ip) { $("exitIp").textContent = t("detecting"); return; }
+    var who = state.who, trace = state.trace || {};
     var conn = (who && who.connection) || {};
     state.type = (conn.type || "").toLowerCase();
     state.isp = conn.isp || conn.org || "";
@@ -491,177 +1680,168 @@
       if (who.region && who.region !== who.country) parts.push(who.region);
       if (who.city && who.city !== who.region) parts.push(who.city);
     }
-    state.loc = parts.join(" · ") || state.countryCode || "位置未知";
+    state.loc = parts.join(" · ") || state.countryCode || "";
     state.tz = (who && who.timezone && who.timezone.id) || "";
     state.warp = trace.warp === "on";
 
     $("exitIp").textContent = state.ip;
-    $("exitLoc").textContent = state.loc;
-    $("ipTime").textContent = new Date().toLocaleTimeString("zh-CN", {hour12:false}) + " 测";
-    $("kvIsp").textContent = state.isp || "未知";
-    $("kvAsn").textContent = state.asn || "未知";
-    $("kvV4").textContent = state.ipv4 || "无（纯 IPv6 出口）";
-    $("kvV6").textContent = state.ipv6 || "无";
-    $("kvColo").textContent = state.colo ? (state.colo + " 机场代码") : "未知";
-    $("kvTz").textContent = state.tz || "未知";
+    $("exitLoc").textContent = state.loc || t("locUnknown");
+    $("ipTime").textContent = state.exitTime ? t("measuredSuffix", {time:timeStr(state.exitTime)}) : "";
+    $("kvIsp").textContent = state.isp || t("unknown");
+    $("kvAsn").textContent = state.asn || t("unknown");
+    $("kvV4").textContent = state.ipv4 || t("noV4");
+    $("kvV6").textContent = state.ipv6 || t("none");
+    $("kvColo").textContent = state.colo ? t("airport", {code:state.colo}) : t("unknown");
+    $("kvTz").textContent = state.tz || t("unknown");
     $("scamLink").href = "https://scamalytics.com/ip/" + encodeURIComponent(state.ip);
 
     var badges = [];
     if (state.type) {
       var cls = state.type === "hosting" ? "warn" : (state.type === "business" ? "" : "good");
-      badges.push('<span class="badge ' + cls + '">' + esc(TYPE_CN[state.type] || state.type) + "</span>");
+      badges.push('<span class="badge ' + cls + '">' + esc(typeName(state.type)) + "</span>");
     }
-    if (trace.warp === "on") badges.push('<span class="badge">Cloudflare WARP</span>');
-    badges.push('<span class="badge">' + (state.ipv4 ? "IPv4 出口" : "IPv6 出口") + "</span>");
-    if (state.ipv4 && state.ipv6) badges.push('<span class="badge">双栈</span>');
+    if (state.warp) badges.push('<span class="badge">Cloudflare WARP</span>');
+    badges.push('<span class="badge">' + (state.ipv4 ? "IPv4" : "IPv6") + "</span>");
+    if (state.ipv4 && state.ipv6) badges.push('<span class="badge">' + esc(t("dual")) + "</span>");
     $("exitBadges").innerHTML = badges.join("");
     renderResult();
   }
 
   function renderResult(){
-    if (!state.ip) {
-      $("resultTime").textContent = "测试失败";
-      $("resultIp").textContent = "未测出";
-      $("resultIpSub").textContent = "拿不到出口 IP，确认 VPN 已连上后重试";
-      $("resultProxy").textContent = "无法判定";
-      $("resultProxy").className = "rvalue warn";
-      $("resultProxySub").textContent = "出口 IP 未测出，代理状态无从查询";
-      $("resultNode").textContent = "无法判定";
-      $("resultNodeSub").textContent = "换个节点再测一次";
+    var proxyEl = $("resultProxy");
+    if (state.quickState === "failed") {
+      $("resultTime").textContent = t("resultFailed");
+      $("resultIp").textContent = t("notMeasured");
+      $("resultIpSub").textContent = t("noIpRetry");
+      proxyEl.textContent = t("cannotJudge");
+      proxyEl.className = "rvalue warn";
+      $("resultProxySub").textContent = t("proxyNoQuery");
+      $("resultNode").textContent = t("cannotJudge");
+      $("resultNodeSub").textContent = t("switchRetry");
       return;
     }
-    $("resultTime").textContent = new Date().toLocaleTimeString("zh-CN", {hour12:false}) + " 测完";
+    if (!state.ip) {
+      $("resultTime").textContent = state.quickState === "running" ? t("resultTesting") : t("waiting");
+      $("resultIp").textContent = t("detecting");
+      $("resultIpSub").textContent = t("gettingIp");
+      proxyEl.textContent = t("detecting");
+      proxyEl.className = "rvalue";
+      $("resultProxySub").textContent = t("queryingProxy");
+      $("resultNode").textContent = t("detecting");
+      $("resultNodeSub").textContent = t("identifying");
+      return;
+    }
+    $("resultTime").textContent = state.resultTime ? t("measuredAt", {time:timeStr(state.resultTime)}) : "";
     $("resultIp").textContent = state.ip;
     var ipParts = [];
     if (state.ipv4) ipParts.push("IPv4 " + state.ipv4);
     if (state.ipv6) ipParts.push("IPv6 " + state.ipv6);
-    if (state.ipv4 && state.ipv6) ipParts.push("双栈出口");
-    $("resultIpSub").textContent = ipParts.join(" · ") || "出口地址如上";
+    if (state.ipv4 && state.ipv6) ipParts.push(t("dualExit"));
+    $("resultIpSub").textContent = ipParts.join(" · ") || t("ipAsAbove");
 
-    var proxyEl = $("resultProxy");
-    proxyEl.textContent = state.proxy || "查询中…";
-    proxyEl.className = "rvalue" + (state.proxyClass ? " " + state.proxyClass : "");
-    $("resultProxySub").textContent = state.proxyDetail ||
-      ((TYPE_CN[state.type] || state.type || "类型未知") + (state.warp ? " · Cloudflare WARP" : ""));
+    proxyEl.textContent = state.proxyCode ? proxyText(state.proxyCode) : t("querying");
+    proxyEl.className = "rvalue" + (state.proxyCode === "flagged" ? " bad" :
+      state.proxyCode === "unknown" ? " warn" :
+      (state.proxyCode === "clean" || state.proxyCode === "partial") ? " good" : "");
+    var head = typeName(state.type) + (state.warp ? " · Cloudflare WARP" : "");
+    var detail = "";
+    if (state.proxyCode === "flagged") {
+      detail = [state.proxySrc.black === "Y" ? t("srcIpinfo") : "",
+                state.proxySrc.free === true ? t("srcFree") : ""].filter(Boolean).join(" · ");
+    } else if (state.proxyCode === "clean") detail = t("bothClean");
+    else if (state.proxyCode === "partial") detail = t("partialDetail");
+    else if (state.proxyCode === "unknown") detail = t("unknownDetail");
+    $("resultProxySub").textContent = detail ? head + " · " + detail : head;
 
-    $("resultNode").textContent = state.loc || "位置未知";
+    $("resultNode").textContent = state.loc || t("locUnknown");
     var nodeParts = [];
     if (state.isp) nodeParts.push(state.isp);
     if (state.asn) nodeParts.push(state.asn);
-    if (state.colo) nodeParts.push("Cloudflare 接入点 " + state.colo);
+    if (state.colo) nodeParts.push(t("cfPopShort", {code:state.colo}));
     if (state.tz) nodeParts.push(state.tz);
-    $("resultNodeSub").textContent = nodeParts.join(" · ") || "运营商未知";
+    $("resultNodeSub").textContent = nodeParts.join(" · ") || t("ispUnknown");
   }
 
-  function purityTest(who){
-    var ip = state.ip;
-    var pBlack = getText("https://blackbox.ipinfo.app/lookup/" + encodeURIComponent(ip), 9000)
-      .then(function(t){ return t.trim().toUpperCase(); }).catch(function(){ return null; });
-    var pFree = getJSON("https://freeipapi.com/api/json/" + encodeURIComponent(ip), 9000)
-      .catch(function(){ return null; });
-    var pIs = getJSON("https://api.ipapi.is/?q=" + encodeURIComponent(ip), 9000)
-      .catch(function(){ return null; });
+  function computePurity(black, free, isapi){
+    var score = 100, rows = [];
+    var typePts = {hosting:-30, business:-8, education:-5, government:-5, isp:0, residential:0};
+    if (state.type && typePts.hasOwnProperty(state.type)) {
+      var tp = typePts[state.type]; score += tp;
+      rows.push({nameKey:"sigType", valKey:"td_" + state.type, suffix:" (ipwho.is)", pts:tp});
+    } else {
+      rows.push({nameKey:"sigType", valKey:"typeUnlabeled", pts:null});
+    }
+    if (black === "Y") { score -= 25; rows.push({nameKey:"sigProxy", valKey:"blackY", pts:-25}); }
+    else if (black === "N") rows.push({nameKey:"sigProxy", valKey:"blackN", pts:0});
+    else rows.push({nameKey:"sigProxy", valKey:"queryFail", pts:null});
 
-    return Promise.all([pBlack, pFree, pIs]).then(function(res){
-      var black = res[0], free = res[1], isapi = res[2];
-      var score = 100, rows = [];
+    var freeProxy = (free && typeof free.isProxy === "boolean") ? free.isProxy : null;
+    if (freeProxy === true) { score -= 20; rows.push({nameKey:"sigPublic", valKey:"freeY", pts:-20}); }
+    else if (freeProxy === false) rows.push({nameKey:"sigPublic", valKey:"freeN", pts:0});
+    else rows.push({nameKey:"sigPublic", valKey:"queryFail", pts:null});
 
-      // 1) IP 类型
-      var typePts = {hosting:-30, business:-8, education:-5, government:-5, isp:0, residential:0};
-      if (state.type && typePts.hasOwnProperty(state.type)) {
-        var tp = typePts[state.type]; score += tp;
-        var typeDesc = {
-          hosting:"机房 / 托管（数据中心）— 机场节点大多是这类，网站风控更严",
-          business:"商业宽带 — 比机房好，次于家庭宽带",
-          isp:"运营商宽带 — 接近家庭宽带待遇",
-          residential:"住宅宽带 — 最像普通用户",
-          education:"教育网", government:"政务网"
-        }[state.type];
-        rows.push({name:"IP 类型", val:typeDesc + "（ipwho.is）", pts:tp});
-      } else {
-        rows.push({name:"IP 类型", val:"数据库未标注类型（ipwho.is）", pts:null});
-      }
+    var host = (isapi && isapi.hostname) || "";
+    if (host && /(vpn|proxy|tor[-.]|exit[-.]|relay)/i.test(host)) {
+      score -= 10;
+      rows.push({nameKey:"sigHost", valKey:"hostBad", vars:{host:host}, pts:-10});
+    } else if (host) {
+      rows.push({nameKey:"sigHost", rawVal:host, pts:0});
+    } else {
+      rows.push({nameKey:"sigHost", valKey:"hostNone", pts:0});
+    }
 
-      // 2) IPinfo Blackbox
-      if (black === "Y") { score -= 25; rows.push({name:"代理 / VPN 标记", val:"已被 IPinfo 标记为代理 / VPN / 机房地址", pts:-25}); }
-      else if (black === "N") { rows.push({name:"代理 / VPN 标记", val:"未被 IPinfo 标记", pts:0}); }
-      else rows.push({name:"代理 / VPN 标记", val:"查询失败，不计分", pts:null});
+    var browserTz = "";
+    try { browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch(e){}
+    if (state.tz && browserTz) {
+      if (state.tz === browserTz) rows.push({nameKey:"sigTz", valKey:"tzSame", vars:{tz:browserTz}, pts:0});
+      else { score -= 5; rows.push({nameKey:"sigTz", valKey:"tzDiff", vars:{a:browserTz, b:state.tz}, pts:-5}); }
+    }
 
-      // 3) FreeIPAPI isProxy
-      if (free && typeof free.isProxy === "boolean") {
-        if (free.isProxy) { score -= 20; rows.push({name:"公开代理库", val:"FreeIPAPI 判定为代理 IP", pts:-20}); }
-        else rows.push({name:"公开代理库", val:"FreeIPAPI 未判定为代理", pts:0});
-      } else rows.push({name:"公开代理库", val:"查询失败，不计分", pts:null});
+    state.proxySrc = {black:black, free:freeProxy};
+    if (black === "Y" || freeProxy === true) state.proxyCode = "flagged";
+    else if (black === "N" && freeProxy === false) state.proxyCode = "clean";
+    else if (black === "N" || freeProxy === false) state.proxyCode = "partial";
+    else state.proxyCode = "unknown";
 
-      // 4) 主机名特征
-      var host = (isapi && isapi.hostname) || "";
-      if (host) {
-        if (/(vpn|proxy|tor[-.]|exit[-.]|relay)/i.test(host)) {
-          score -= 10;
-          rows.push({name:"主机名", val:host + "（含 vpn/proxy 字样，一眼像代理）", pts:-10});
-        } else {
-          rows.push({name:"主机名", val:host, pts:0});
-        }
-      } else {
-        rows.push({name:"主机名", val:"无反向解析记录", pts:0});
-      }
-
-      // 5) 时区一致性（环境信号）
-      var browserTz = "";
-      try { browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch(e){}
-      if (state.tz && browserTz) {
-        if (state.tz === browserTz) rows.push({name:"时区一致性", val:"浏览器时区与 IP 时区一致（" + browserTz + "）", pts:0});
-        else { score -= 5; rows.push({name:"时区一致性", val:"浏览器 " + browserTz + " ≠ IP " + state.tz + "，风控容易识破挂了代理", pts:-5}); }
-      }
-
-      // 汇总代理状态，供顶部「测试结果」和对比记录显示
-      var typeCn = TYPE_CN[state.type] || state.type || "类型未知";
-      var warpCn = state.warp ? " · Cloudflare WARP" : "";
-      if (black === "Y" || (free && free.isProxy === true)) {
-        state.proxy = "已被标记为代理 / VPN";
-        state.proxyClass = "bad";
-        state.proxyDetail = typeCn + warpCn + " · " +
-          [black === "Y" ? "IPinfo 已标记" : "", free && free.isProxy === true ? "FreeIPAPI 已标记" : ""]
-            .filter(Boolean).join("，");
-      } else if (black === "N" && free && free.isProxy === false) {
-        state.proxy = "未被标记为代理";
-        state.proxyClass = "good";
-        state.proxyDetail = typeCn + warpCn + " · IPinfo 与 FreeIPAPI 均未标记";
-      } else if (black === "N" || (free && free.isProxy === false)) {
-        state.proxy = "未被已知库标记";
-        state.proxyClass = "good";
-        state.proxyDetail = typeCn + warpCn + " · 部分代理库查询失败，结果供参考";
-      } else {
-        state.proxy = "代理状态无法判定";
-        state.proxyClass = "warn";
-        state.proxyDetail = typeCn + warpCn + " · 代理库查询失败，换个节点或稍后重测";
-      }
-      renderResult();
-
-      score = Math.max(0, Math.min(100, Math.round(score)));
-      state.purity = score;
-      state.verdict = score >= 85 ? "很纯净" : score >= 70 ? "较纯净" : score >= 50 ? "一般 · 机房常见" : score >= 30 ? "风险偏高" : "很脏，慎用";
-      var color = score >= 70 ? "var(--good)" : score >= 50 ? "var(--warn)" : "var(--bad)";
-
-      $("purityScore").textContent = score;
-      $("purityScore").style.color = color;
-      $("purityVerdict").textContent = state.verdict;
-      $("purityVerdict").style.color = color;
-      var arc = $("gaugeArc");
-      arc.style.stroke = color;
-      arc.style.strokeDashoffset = String(220 * (1 - score / 100));
-
-      $("signals").innerHTML = rows.map(function(r){
-        var pts = r.pts == null ? '<span class="pts na">—</span>'
-          : r.pts === 0 ? '<span class="pts zero">±0</span>'
-          : '<span class="pts neg">' + r.pts + "</span>";
-        return '<div class="sig"><span class="name">' + esc(r.name) + '</span><span class="val">' +
-               esc(r.val) + "</span>" + pts + "</div>";
-      }).join("");
-    });
+    state.purity = Math.max(0, Math.min(100, Math.round(score)));
+    state.signalRows = rows;
   }
 
-  /* ---------- 连通性 ---------- */
+  function renderPurity(){
+    var scoreEl = $("purityScore"), verdictEl = $("purityVerdict"), arc = $("gaugeArc");
+    if (state.quickState === "failed") {
+      scoreEl.textContent = "--"; scoreEl.style.color = "";
+      verdictEl.textContent = t("exitFail"); verdictEl.style.color = "";
+      arc.style.strokeDashoffset = "220";
+      $("signals").innerHTML = '<div class="sig"><span class="name">' + esc(t("sigFailName")) +
+        '</span><span class="val">' + esc(t("sigFailVal")) + '</span><span class="pts na">—</span></div>';
+      return;
+    }
+    if (state.purity == null || !state.signalRows) {
+      scoreEl.textContent = "--"; scoreEl.style.color = "";
+      verdictEl.textContent = t("waitTest"); verdictEl.style.color = "";
+      arc.style.strokeDashoffset = "220";
+      $("signals").innerHTML = '<div class="sig"><span class="name">' + esc(t("detecting")) +
+        '</span><span class="val">' + esc(t("queryingDbs")) + '</span><span class="pts na"></span></div>';
+      return;
+    }
+    var score = state.purity;
+    var color = score >= 70 ? "var(--good)" : score >= 50 ? "var(--warn)" : "var(--bad)";
+    scoreEl.textContent = score; scoreEl.style.color = color;
+    verdictEl.textContent = verdictOf(score); verdictEl.style.color = color;
+    arc.style.stroke = color;
+    arc.style.strokeDashoffset = String(220 * (1 - score / 100));
+    $("signals").innerHTML = state.signalRows.map(function(r){
+      var pts = r.pts == null ? '<span class="pts na">—</span>'
+        : r.pts === 0 ? '<span class="pts zero">±0</span>'
+        : '<span class="pts neg">' + r.pts + "</span>";
+      var val = r.rawVal != null ? r.rawVal : t(r.valKey, r.vars) + (r.suffix || "");
+      return '<div class="sig"><span class="name">' + esc(t(r.nameKey)) + '</span><span class="val">' +
+             esc(val) + "</span>" + pts + "</div>";
+    }).join("");
+  }
+
+  /* ---------- 连通性（低优先级，不抢首屏检测的带宽） ---------- */
   var SITES = [
     {name:"Google", url:"https://www.google.com/generate_204"},
     {name:"YouTube", url:"https://www.youtube.com/favicon.ico"},
@@ -676,66 +1856,95 @@
              esc(s.name) + '</span><span class="sms">…</span></div>';
     }).join("");
   }
+  function renderSiteTexts(){
+    SITES.forEach(function(s, i){
+      var el = $("site" + i);
+      if (!el || !el.dataset.state) return;
+      el.querySelector(".sms").textContent =
+        el.dataset.state === "fail" ? t("siteFail") : el.dataset.ms + " ms";
+    });
+  }
+  var sitesPromise = null;
   function sitesTest(){
+    if (sitesPromise) return sitesPromise;
+    state.siteResults = [null,null,null,null,null,null];
     renderSitesInit();
-    return Promise.all(SITES.map(function(s, i){
+    sitesPromise = Promise.all(SITES.map(function(s, i){
       var t0 = performance.now();
-      return fetchT(bust(s.url), {mode:"no-cors"}, 7000).then(function(){
+      return fetchT(bust(s.url), {mode:"no-cors", priority:"low"}, 7000).then(function(){
         var ms = Math.round(performance.now() - t0);
         var el = $("site" + i);
         el.className = "site " + (ms > 2500 ? "slow" : "ok");
+        el.dataset.state = "ok"; el.dataset.ms = ms;
+        state.siteResults[i] = {ms:ms};
         el.querySelector(".sms").textContent = ms + " ms";
       }).catch(function(){
         var el = $("site" + i);
         el.className = "site fail";
-        el.querySelector(".sms").textContent = "连不上";
+        el.dataset.state = "fail";
+        state.siteResults[i] = {fail:true};
+        el.querySelector(".sms").textContent = t("siteFail");
       });
-    }));
+    })).then(function(){ sitesPromise = null; renderEval(); });
+    return sitesPromise;
   }
 
   /* ---------- 泄漏 ---------- */
   function renderLeaks(){
-    if (!state.ip) {
-      $("leakV6").textContent = "出口检测失败，无法判定。";
-      $("leakTz").textContent = "出口检测失败，无法判定。";
-      return;
-    }
-    if (state.ipv4 && state.ipv6) {
-      $("leakV6").innerHTML = '<span class="warn">注意</span>：IPv4 和 IPv6 都有出口（双栈）。如果 VPN 只代理了 IPv4，IPv6 可能绕过 VPN 直连——对比上面两个地址的归属地，不一致就是泄漏。';
-    } else if (state.ipv6 && !state.ipv4) {
-      $("leakV6").innerHTML = "当前只有 IPv6 出口，流量走 IPv6。";
+    if (state.quickState === "failed") {
+      $("leakV6").textContent = t("leakFail");
+      $("leakTz").textContent = t("leakFail");
+    } else if (!state.ip) {
+      $("leakV6").textContent = t("detecting");
+      $("leakTz").textContent = t("detecting");
     } else {
-      $("leakV6").innerHTML = '<span class="ok">正常</span>：没有 IPv6 出口，不存在 IPv6 绕过 VPN 的问题。';
+      if (state.ipv4 && state.ipv6) $("leakV6").innerHTML = t("leakDual");
+      else if (state.ipv6 && !state.ipv4) $("leakV6").textContent = t("leakV6Only");
+      else $("leakV6").innerHTML = t("leakV6None");
+      var browserTz = "";
+      try { browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch(e){}
+      if (state.tz && browserTz) {
+        $("leakTz").innerHTML = state.tz === browserTz
+          ? t("leakTzSame", {tz:esc(browserTz)})
+          : t("leakTzDiff", {a:esc(browserTz), b:esc(state.tz)});
+      } else $("leakTz").textContent = t("leakCannot");
     }
-    var browserTz = "";
-    try { browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch(e){}
-    if (state.tz && browserTz) {
-      $("leakTz").innerHTML = state.tz === browserTz
-        ? '<span class="ok">一致</span>：浏览器时区与 IP 时区都是 ' + esc(browserTz) + "。"
-        : '<span class="warn">不一致</span>：浏览器时区 ' + esc(browserTz) + "，IP 时区 " + esc(state.tz) +
-          "。网站能看出你不在 IP 所在地；介意的话把手机时区改成节点所在地，或用能改时区的浏览器。";
-    } else {
-      $("leakTz").textContent = "无法判定。";
-    }
+    renderRtc();
   }
+  function renderRtc(){
+    var el = $("leakRtc"), d = state.rtcData;
+    if (!d) { el.textContent = t("detecting"); return; }
+    if (d.error) { el.textContent = t(d.error); return; }
+    var html = "";
+    if (d.srflx.length) {
+      html += d.leak.length
+        ? t("rtcLeak", {ips:esc(d.leak.join(", "))})
+        : t("rtcOk", {ips:esc(d.srflx.join(", "))});
+    } else html += t("rtcNone");
+    if (d.realHost.length) html += t("rtcLocal", {ips:esc(d.realHost.join(", "))});
+    else if (d.host.length) html += t("rtcMdns");
+    el.innerHTML = html;
+  }
+  var rtcPromise = null;
   function rtcTest(){
-    var el = $("leakRtc");
+    if (rtcPromise) return rtcPromise;
+    state.rtcData = null; renderRtc();
     if (typeof RTCPeerConnection === "undefined") {
-      el.textContent = "此浏览器不支持 WebRTC 检测。";
+      state.rtcData = {error:"rtcUnsupported"}; renderRtc();
       return Promise.resolve();
     }
-    return new Promise(function(resolve){
-      var found = {}, done = false;
-      var pc;
+    rtcPromise = new Promise(function(resolve){
+      var found = {}, done = false, pc;
       try {
         pc = new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
-      } catch(e){ el.textContent = "WebRTC 初始化失败，无法检测。"; resolve(); return; }
+      } catch(e){
+        state.rtcData = {error:"rtcInitFail"}; renderRtc(); resolve(); return;
+      }
       pc.createDataChannel("t");
       pc.onicecandidate = function(ev){
         if (!ev.candidate) { finish(); return; }
         var parts = ev.candidate.candidate.split(" ");
-        var ip = parts[4], type = parts[7];
-        if (ip && type) found[type + "|" + ip] = true;
+        if (parts[4] && parts[7]) found[parts[7] + "|" + parts[4]] = true;
       };
       pc.createOffer().then(function(o){ return pc.setLocalDescription(o); }).catch(function(){ finish(); });
       setTimeout(finish, 3500);
@@ -748,37 +1957,28 @@
           if (p[0] === "srflx") srflx.push(p[1]);
           else if (p[0] === "host") host.push(p[1]);
         });
-        var realHost = host.filter(function(ip){ return ip.indexOf(".local") < 0; });
-        var html = "";
-        if (srflx.length) {
-          var leak = srflx.filter(function(ip){ return ip !== state.ipv4 && ip !== state.ipv6 && ip !== state.ip; });
-          if (leak.length) {
-            html += '<span class="bad">疑似泄漏</span>：WebRTC 暴露了另一个公网地址 ' +
-                    esc(leak.join("、")) + "，与出口 IP 不一致，可能是真实 IP。";
-          } else {
-            html += '<span class="ok">正常</span>：WebRTC 看到的公网地址与出口 IP 一致（' + esc(srflx.join("、")) + "）。";
-          }
-        } else {
-          html += "未收集到 WebRTC 公网候选地址（可能被浏览器或 VPN 拦截，通常是好事）。";
-        }
-        if (realHost.length) html += " 本地局域网地址：" + esc(realHost.join("、")) + "。";
-        else if (host.length) html += " 本地地址已被浏览器用 mDNS 掩盖。";
-        el.innerHTML = html;
+        state.rtcData = {
+          srflx:srflx, host:host,
+          realHost:host.filter(function(ip){ return ip.indexOf(".local") < 0; }),
+          leak:srflx.filter(function(ip){ return ip !== state.ipv4 && ip !== state.ipv6 && ip !== state.ip; })
+        };
+        renderRtc(); renderEval();
         resolve();
       }
-    });
+    }).then(function(){ rtcPromise = null; });
+    return rtcPromise;
   }
 
-  /* ---------- 网速 ---------- */
-  function setSpeedPhase(text, pct){
-    $("speedPhase").textContent = text;
-    if (pct != null) $("speedBar").style.width = Math.max(0, Math.min(100, pct)) + "%";
+  /* ---------- 网速（界面更新节流到约 8 次/秒，测速本身不受影响） ---------- */
+  function setSpeedPhase(key, vars, pct){
+    state.speedPhase = {key:key, vars:vars || null, pct:pct == null ? state.speedPhase.pct : pct};
+    $("speedPhase").textContent = t(key, vars);
+    if (pct != null) $("speedBar").style.transform =
+      "scaleX(" + Math.max(0, Math.min(100, pct)) / 100 + ")";
   }
   function latencyTest(){
-    setGauge(null, "测延迟中…");
-    var times = [];
-    var chain = Promise.resolve();
-    var N = 8;
+    setGauge(null, "phaseLatency");
+    var times = [], chain = Promise.resolve(), N = 8;
     for (var i = 0; i < N; i++) {
       (function(idx){
         chain = chain.then(function(){
@@ -787,12 +1987,12 @@
             .then(function(r){ return r.text(); })
             .then(function(){ times.push(performance.now() - t0); })
             .catch(function(){})
-            .then(function(){ setSpeedPhase("测延迟中… " + (idx + 1) + "/" + N, (idx + 1) / N * 15); });
+            .then(function(){ setSpeedPhase("speedLatProg", {i:idx + 1, n:N}, (idx + 1) / N * 15); });
         });
       })(i);
     }
     return chain.then(function(){
-      if (!times.length) throw new Error("连不上测速点");
+      if (!times.length) { var e = new Error(t("errSpeedPoint")); e.i18nKey = "errSpeedPoint"; throw e; }
       var sorted = times.slice().sort(function(a,b){ return a - b; });
       var median = sorted[Math.floor(sorted.length / 2)];
       var diffs = [];
@@ -804,7 +2004,7 @@
     });
   }
   function downloadChunk(bytes, onProgress){
-    var t0 = performance.now(), received = 0;
+    var t0 = performance.now(), received = 0, lastUi = 0;
     return fetchT("https://speed.cloudflare.com/__down?bytes=" + bytes + "&_=" + Date.now(), {}, 60000)
       .then(function(r){
         if (!r.ok || !r.body || !r.body.getReader) {
@@ -817,7 +2017,10 @@
           return reader.read().then(function(res){
             if (res.done) return {bytes: received, ms: performance.now() - t0};
             received += res.value.byteLength;
-            if (onProgress) onProgress(received, performance.now() - t0);
+            if (onProgress) {
+              var now = performance.now();
+              if (now - lastUi > 120) { lastUi = now; onProgress(received, now - t0); }
+            }
             return pump();
           });
         }
@@ -825,9 +2028,8 @@
       });
   }
   function downloadTest(){
-    setSpeedPhase("测下载中…", 20);
-    setGauge(0, "下载中…");
-    // 预热 1MB 不计分，然后按速度放大块
+    setSpeedPhase("speedDownStart", null, 20);
+    setGauge(0, "phaseDown");
     return downloadChunk(1000000).then(function(){
       var sizes = [5000000, 10000000, 25000000];
       var totalBytes = 0, totalMs = 0, idx = 0;
@@ -837,33 +2039,34 @@
         return downloadChunk(size, function(rec, ms){
           var live = (totalBytes + rec) * 8 / ((totalMs + ms) / 1000) / 1e6;
           $("spDown").textContent = fmt(live);
-          setGauge(live, "下载中…");
-          setSpeedPhase("测下载中… 当前约 " + fmt(live) + " Mbps", 20 + Math.min(40, (totalMs + ms) / 9000 * 40));
+          setGauge(live, "phaseDown");
+          setSpeedPhase("speedDownProg", {v:fmt(live)}, 20 + Math.min(40, (totalMs + ms) / 9000 * 40));
         }).then(function(r){
           totalBytes += r.bytes; totalMs += r.ms;
-          // 慢网没必要下大块
           var mbps = totalBytes * 8 / (totalMs / 1000) / 1e6;
           if (mbps < 8 && totalMs > 5000) return;
           return next();
         });
       }
       return next().then(function(){
-        if (!totalBytes) throw new Error("下载测速失败");
+        if (!totalBytes) { var e = new Error(t("errDown")); e.i18nKey = "errDown"; throw e; }
         state.down = totalBytes * 8 / (totalMs / 1000) / 1e6;
         $("spDown").textContent = fmt(state.down);
-        setGauge(state.down, "下载完成，准备测上传…");
+        setGauge(state.down, "phaseDownDone");
       });
     });
   }
+  var upBuffer = null;
   function uploadTest(){
-    setSpeedPhase("测上传中…", 65);
-    setGauge(0, "上传中…");
+    setSpeedPhase("speedUpStart", null, 65);
+    setGauge(0, "phaseUp");
+    if (!upBuffer) upBuffer = new Uint8Array(5000000);
     var sizes = [500000, 2000000, 5000000];
     var totalBytes = 0, totalMs = 0, idx = 0;
     function next(){
       if (idx >= sizes.length || totalMs > 9000) return Promise.resolve();
       var size = sizes[idx++];
-      var payload = new Blob([new Uint8Array(size)], {type:"text/plain"});
+      var payload = new Blob([upBuffer.subarray(0, size)], {type:"text/plain"});
       var t0 = performance.now();
       return fetchT("https://speed.cloudflare.com/__up?_=" + Date.now(),
                     {method:"POST", body:payload}, 60000)
@@ -872,62 +2075,209 @@
           totalBytes += size; totalMs += performance.now() - t0;
           var mbps = totalBytes * 8 / (totalMs / 1000) / 1e6;
           $("spUp").textContent = fmt(mbps);
-          setGauge(mbps, "上传中…");
-          setSpeedPhase("测上传中… 当前约 " + fmt(mbps) + " Mbps", 65 + Math.min(33, totalMs / 9000 * 33));
+          setGauge(mbps, "phaseUp");
+          setSpeedPhase("speedUpProg", {v:fmt(mbps)}, 65 + Math.min(33, totalMs / 9000 * 33));
           if (mbps < 5 && totalMs > 5000) return;
           return next();
         });
     }
     return next().then(function(){
-      if (!totalBytes) throw new Error("上传测速失败");
+      if (!totalBytes) { var e = new Error(t("errUp")); e.i18nKey = "errUp"; throw e; }
       state.up = totalBytes * 8 / (totalMs / 1000) / 1e6;
       $("spUp").textContent = fmt(state.up);
-      setGauge(state.down, "下载结果 · 上传 " + fmt(state.up) + " Mbps");
-      setSpeedPhase("测速完成。延迟 " + fmt(state.ping,0) + " ms · 下载 " + fmt(state.down) +
-                    " Mbps · 上传 " + fmt(state.up) + " Mbps", 100);
+      setGauge(state.down, "phaseDownResult", {v:fmt(state.up)});
+      setSpeedPhase("speedDone",
+        {ping:fmt(state.ping,0), down:fmt(state.down), up:fmt(state.up)}, 100);
     });
   }
   function speedTest(){
     state.ping = state.jitter = state.down = state.up = null;
     ["spPing","spJitter","spDown","spUp"].forEach(function(id){ $(id).textContent = "--"; });
-    setSpeedPhase("准备测速…", 2);
+    setSpeedPhase("speedPrep", null, 2);
     return latencyTest().then(downloadTest).then(uploadTest)
       .catch(function(e){
-        setSpeedPhase("测速中断：" + e.message + "。节点可能不通或限速，换个节点重试。", 0);
-        setGauge(null, "测速失败，换个节点重试");
+        setSpeedPhase("speedInterrupted", {msg:e.message, msgKey:e.i18nKey || null}, 0);
+        setGauge(null, "phaseSpeedFail");
         throw e;
       });
   }
 
-  /* ---------- 对比记录 ---------- */
+
+  /* ---------- 真实评价与建议（只按实测数据，缺数据就说无法判定） ---------- */
+  function subScore(v, steps){
+    for (var i = 0; i < steps.length; i++) if (v <= steps[i][0]) return steps[i][1];
+    return steps[steps.length - 1][1];
+  }
+  function computeEval(){
+    var hasIp = !!state.ip, hasPurity = state.purity != null;
+    var hasSpeed = state.down != null && state.ping != null;
+    var sitesDone = state.siteResults.filter(Boolean).length;
+    var sitesOk = state.siteResults.filter(function(r){ return r && !r.fail; }).length;
+    var sitesSlow = state.siteResults.filter(function(r){ return r && !r.fail && r.ms > 2500; }).length;
+    var failedSites = SITES.filter(function(s, i){
+      var r = state.siteResults[i]; return r && r.fail;
+    }).map(function(s){ return s.name; });
+    var chatgpt = state.siteResults[4];
+    var rtcLeak = !!(state.rtcData && state.rtcData.leak && state.rtcData.leak.length);
+    var dual = !!(state.ipv4 && state.ipv6);
+    var browserTz = "";
+    try { browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch(e){}
+    var tzMismatch = !!(state.tz && browserTz && state.tz !== browserTz);
+
+    if (!hasIp && !hasSpeed) {
+      return {empty: state.quickState === "failed" ? "evalNoIp" : "evalWaiting"};
+    }
+    // 综合分：有哪项算哪项，权重归一；缺项标参考评级
+    var parts = [];
+    if (hasPurity) parts.push([state.purity, 30]);
+    if (hasSpeed) {
+      var latS = subScore(state.ping, [[50,100],[80,90],[120,75],[180,55],[300,35],[1e9,15]]);
+      var jitS = subScore(state.jitter || 0, [[5,100],[15,85],[30,60],[60,35],[1e9,15]]);
+      parts.push([latS * 0.7 + jitS * 0.3, 25]);
+      parts.push([subScore(-state.down, [[-200,100],[-100,92],[-50,82],[-25,68],[-10,50],[-5,32],[0,15]]), 25]);
+      if (state.up != null)
+        parts.push([subScore(-state.up, [[-50,100],[-20,88],[-10,72],[-5,52],[-2,32],[0,15]]), 10]);
+    }
+    if (sitesDone === SITES.length)
+      parts.push([Math.max(0, (sitesOk - sitesSlow * 0.5) / SITES.length * 100), 10]);
+    var wSum = parts.reduce(function(a,p){ return a + p[1]; }, 0);
+    var score = wSum ? Math.round(parts.reduce(function(a,p){ return a + p[0] * p[1]; }, 0) / wSum) : null;
+    if (score != null && rtcLeak) score = Math.min(score, 59);
+    if (score != null && state.proxyCode === "flagged") score = Math.min(score, 64);
+    var provisional = !(hasIp && hasPurity && hasSpeed && sitesDone === SITES.length);
+    var grade = score == null ? null :
+      score >= 85 ? ["gradeExcellent","sumExcellent"] :
+      score >= 70 ? ["gradeGood","sumGood"] :
+      score >= 55 ? ["gradeFair","sumFair"] :
+      score >= 40 ? ["gradePoor","sumPoor"] : ["gradeBad","sumBad"];
+
+    var uses = [];
+    // 刷视频
+    if (!hasSpeed) uses.push(["useVideo","unknown","rNoSpeed",null]);
+    else if (state.down >= 25) uses.push(["useVideo","yes","rVideo4k",{v:fmt(state.down)}]);
+    else if (state.down >= 10) uses.push(["useVideo","yes","rVideo1080",{v:fmt(state.down)}]);
+    else if (state.down >= 5) uses.push(["useVideo","maybe","rVideo720",{v:fmt(state.down)}]);
+    else uses.push(["useVideo","no","rVideoLow",{v:fmt(state.down)}]);
+    // 游戏
+    if (!hasSpeed) uses.push(["useGame","unknown","rNoSpeed",null]);
+    else if (state.ping <= 80 && (state.jitter || 0) <= 15)
+      uses.push(["useGame","yes","rGameGood",{ping:fmt(state.ping,0), jitter:fmt(state.jitter,0)}]);
+    else if (state.ping <= 150 && (state.jitter || 0) <= 30)
+      uses.push(["useGame","maybe","rGameMaybe",{ping:fmt(state.ping,0), jitter:fmt(state.jitter,0)}]);
+    else uses.push(["useGame","no","rGameBad",{ping:fmt(state.ping,0), jitter:fmt(state.jitter,0)}]);
+    // 聊天
+    if (!hasSpeed) uses.push(["useChat","unknown","rNoSpeed",null]);
+    else if (state.ping <= 180) uses.push(["useChat","yes","rChatGood",{ping:fmt(state.ping,0)}]);
+    else if (state.ping <= 350) uses.push(["useChat","maybe","rChatMaybe",{ping:fmt(state.ping,0)}]);
+    else uses.push(["useChat","no","rChatBad",{ping:fmt(state.ping,0)}]);
+    // AI 工具
+    if (!chatgpt) uses.push(["useAi","unknown","rAiUnknown",null]);
+    else if (chatgpt.fail) uses.push(["useAi","no","rAiBlocked",null]);
+    else if (hasSpeed && state.ping > 300) uses.push(["useAi","maybe","rAiSlow",{ping:fmt(state.ping,0)}]);
+    else uses.push(["useAi","yes","rAiGood",{ping:hasSpeed ? fmt(state.ping,0) : chatgpt.ms}]);
+    // 重要账号
+    if (!hasPurity) uses.push(["useAccount","unknown","rAcctUnknown",null]);
+    else if (state.proxyCode === "flagged") uses.push(["useAccount","no","rAcctFlagged",null]);
+    else if (state.purity >= 85 && state.proxyCode === "clean" && !rtcLeak)
+      uses.push(["useAccount","yes","rAcctGood",{v:state.purity}]);
+    else if (state.purity >= 70) uses.push(["useAccount","maybe","rAcctMaybe",{v:state.purity}]);
+    else uses.push(["useAccount","no","rAcctLow",{v:state.purity}]);
+
+    var weak = [], sug = [];
+    if (rtcLeak) { weak.push(["weakRtc",null]); sug.push("sugRtc"); }
+    if (dual) { weak.push(["weakDual",null]); sug.push("sugDual"); }
+    if (state.proxyCode === "flagged") weak.push(["weakFlagged",null]);
+    if (hasPurity && state.purity < 70) weak.push(["weakPurity",{v:state.purity}]);
+    if (state.type === "hosting") weak.push(["weakHosting",null]);
+    if (state.proxyCode === "flagged" || (hasPurity && state.purity < 70) || state.type === "hosting")
+      sug.push("sugCleanIp");
+    if (failedSites.length) { weak.push(["weakSites",{sites:failedSites.join(", ")}]); sug.push("sugSites"); }
+    else if (sitesSlow) weak.push(["weakSlowSites",null]);
+    if (hasSpeed && state.ping > 180) { weak.push(["weakLatency",{v:fmt(state.ping,0)}]); sug.push("sugCloser"); }
+    if (hasSpeed && (state.jitter || 0) > 30) weak.push(["weakJitter",{v:fmt(state.jitter,0)}]);
+    if (hasSpeed && state.down < 25) weak.push(["weakDown",{v:fmt(state.down)}]);
+    if (hasSpeed && state.up != null && state.up < 10) weak.push(["weakUp",{v:fmt(state.up)}]);
+    if (hasSpeed && (state.ping > 180 || (state.jitter || 0) > 30 || state.down < 25)) {
+      sug.push("sugPeak"); sug.push("sugBaseline");
+    }
+    if (tzMismatch) { weak.push(["weakTz",null]); sug.push("sugTz"); }
+    if (!hasSpeed) { weak.push(["weakNoSpeed",null]); sug.push("sugFull"); }
+    if (!provisional && score != null && score >= 70 && !rtcLeak) sug.push("sugKeep");
+    else if (hasIp && hasSpeed) sug.push("sugCompare");
+    // 去重并最多给 5 条，按上面排好的优先级
+    sug = sug.filter(function(k, i){ return sug.indexOf(k) === i; }).slice(0, 5);
+
+    return {
+      score:score, grade:grade, provisional:provisional,
+      partialNote: !hasSpeed && hasIp ? "evalPartial" : (!hasIp && hasSpeed ? "evalSpeedOnly" : null),
+      dataLine:{purity:hasPurity ? state.purity : "--",
+        ping:hasSpeed ? fmt(state.ping,0) : "--", jitter:hasSpeed ? fmt(state.jitter,0) : "--",
+        down:hasSpeed ? fmt(state.down) : "--", up:state.up != null ? fmt(state.up) : "--",
+        ok:sitesOk, total:SITES.length},
+      uses:uses, weak:weak, sug:sug
+    };
+  }
+  function renderEval(){
+    var box = $("evalBody");
+    if (!box) return;
+    var ev = computeEval();
+    if (ev.empty) {
+      box.innerHTML = '<p class="empty">' + esc(t(ev.empty)) + "</p>";
+      return;
+    }
+    var fitCls = {yes:"good", maybe:"warn", no:"bad", unknown:"na"};
+    var fitKey = {yes:"fitYes", maybe:"fitMaybe", no:"fitNo", unknown:"fitUnknown"};
+    var html = "";
+    if (ev.partialNote) html += '<p class="eval-note">' + esc(t(ev.partialNote)) + "</p>";
+    else if (ev.provisional) html += '<p class="eval-note">' + esc(t("evalProvisional")) + "</p>";
+    if (ev.grade) {
+      var gCls = ev.score >= 70 ? "good" : ev.score >= 55 ? "warn" : "bad";
+      html += '<div class="eval-head"><div class="eval-grade ' + gCls + '">' + esc(t(ev.grade[0])) +
+        '</div><div class="eval-sum"><b>' + esc(t("overallScore", {score:ev.score})) + "</b><span>" +
+        esc(t(ev.grade[1])) + "</span></div></div>";
+    }
+    html += '<p class="eval-data mono">' + esc(t("evalDataLine", ev.dataLine)) + "</p>";
+    html += "<h3>" + esc(t("suitTitle")) + '</h3><div class="uses">' + ev.uses.map(function(u){
+      return '<div class="use"><span class="uname">' + esc(t(u[0])) + '</span>' +
+        '<span class="ufit ' + fitCls[u[1]] + '">' + esc(t(fitKey[u[1]])) + "</span>" +
+        '<span class="ureason">' + esc(t(u[2], u[3])) + "</span></div>";
+    }).join("") + "</div>";
+    html += "<h3>" + esc(t("weakTitle")) + "</h3>" + (ev.weak.length
+      ? '<ul class="eval-list">' + ev.weak.map(function(w){
+          return "<li>" + esc(t(w[0], w[1])) + "</li>"; }).join("") + "</ul>"
+      : '<p class="empty">' + esc(t("weakNone")) + "</p>");
+    html += "<h3>" + esc(t("suggestTitle")) + '</h3><ol class="eval-list">' + ev.sug.map(function(k){
+      return "<li>" + esc(t(k)) + "</li>"; }).join("") + "</ol>";
+    html += '<p class="eval-caveat">' + esc(t("evalCaveat")) + "</p>";
+    box.innerHTML = html;
+  }
+
+  /* ---------- 对比记录（存原始代码，切语言时整表重绘） ---------- */
   function addRecord(auto){
-    if (!state.ip) { toast("先测出出口 IP 再记录"); return; }
+    if (!state.ip) { toast(t("recNoIp")); return; }
     state.records.push({
-      time: new Date(),
-      ip: state.ip, loc: state.loc, isp: state.isp, proxy: state.proxy || "代理未判定",
-      type: TYPE_CN[state.type] || state.type || "未知类型",
-      purity: state.purity, verdict: state.verdict,
+      time: new Date(), ip: state.ip, loc: state.loc, isp: state.isp,
+      proxyCode: state.proxyCode, type: state.type, purity: state.purity,
       ping: state.ping, down: state.down, up: state.up
     });
     renderRecords();
-    if (!auto) toast("已加入对比记录");
+    if (!auto) toast(t("recAdded"));
   }
   function renderRecords(){
     if (!state.records.length) {
-      $("history").innerHTML = '<p class="empty">还没有记录。先跑一次全面测试。</p>';
+      $("history").innerHTML = '<p class="empty">' + esc(t("histEmpty")) + "</p>";
       return;
     }
     $("history").innerHTML = state.records.map(function(r, i){
-      var t = r.time.toLocaleTimeString("zh-CN", {hour12:false});
-      var speed = r.down == null ? "未测速"
-        : "延迟 " + fmt(r.ping,0) + " ms · ↓" + fmt(r.down) + " Mbps · ↑" + fmt(r.up) + " Mbps";
-      return '<div class="rec"><div class="r1"><b>#' + (i+1) + " " + esc(r.loc) + "</b><span>" + t +
-             "</span><span>" + esc(r.type) + "</span></div>" +
+      var speed = r.down == null ? t("recNoSpeed")
+        : t("recSpeed", {ping:fmt(r.ping,0), down:fmt(r.down), up:fmt(r.up)});
+      return '<div class="rec"><div class="r1"><b>#' + (i+1) + " " + esc(r.loc || t("locUnknown")) + "</b><span>" +
+             timeStr(r.time) + "</span><span>" + esc(typeName(r.type)) + "</span></div>" +
              '<div class="r2 mono">IP ' + esc(r.ip) + "</div>" +
-             '<div class="r2">代理：' + esc(r.proxy || "代理未判定") +
-             " · 节点：" + esc(r.loc) + (r.isp ? "（" + esc(r.isp) + "）" : "") + "</div>" +
-             '<div class="r2">纯净度 ' + (r.purity == null ? "--" : r.purity + "（" + esc(r.verdict) + "）") +
-             " · " + speed + "</div></div>";
+             '<div class="r2">' + esc(t("recProxy", {v:proxyText(r.proxyCode)})) +
+             " · " + esc(t("recNode", {v:(r.loc || t("locUnknown")) + (r.isp ? " (" + r.isp + ")" : "")})) + "</div>" +
+             '<div class="r2">' + esc(t("recPurity", {v:r.purity == null ? "--" : r.purity + " (" + verdictOf(r.purity) + ")"})) +
+             " · " + esc(speed) + "</div></div>";
     }).join("");
   }
   function copyText(text, okMsg){
@@ -936,7 +2286,7 @@
       ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
       document.body.appendChild(ta); ta.select();
       try { document.execCommand("copy"); toast(okMsg); }
-      catch(e){ toast("复制失败，长按手动复制"); }
+      catch(e){ toast(t("copyFail")); }
       document.body.removeChild(ta);
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -944,73 +2294,214 @@
     } else fallback();
   }
 
-  /* ---------- 流程 ---------- */
+  /* ---------- 流程：首屏只等出口+纯净度，连通性/WebRTC 闲时再跑 ---------- */
   function setRunning(on){
     state.running = on;
     ["btnFull","btnQuick","btnSpeed"].forEach(function(id){ $(id).disabled = on; });
-    $("btnFull").textContent = on ? "测试中…" : "开始测试";
+    $("btnFull").textContent = on ? t("testing") : t("start");
   }
-  function runQuick(){
+  function whenIdle(fn){
+    if (window.requestIdleCallback) requestIdleCallback(fn, {timeout:2500});
+    else setTimeout(fn, 350);
+  }
+  function runQuick(initial){
     if (state.running) return Promise.resolve();
     setRunning(true);
-    return Promise.all([quickTest(), sitesTest(), rtcTest()])
-      .then(function(){ setRunning(false); }, function(){ setRunning(false); });
+    return quickTest().then(function(){
+      setRunning(false);
+      if (initial) whenIdle(function(){ sitesTest(); rtcTest(); });
+      else return Promise.all([sitesTest(), rtcTest()]);
+    });
   }
   function runSpeedOnly(){
     if (state.running) return;
     setRunning(true);
-    setStatus("run", "正在测速…");
+    setStatus("run", "statusSpeeding");
     speedTest().then(function(){
-      setStatus("ok", "测速完成 · " + new Date().toLocaleTimeString("zh-CN", {hour12:false}));
+      renderEval();
+      setStatus("ok", "statusSpeedDone", {time:timeStr()});
       setRunning(false);
     }, function(){
-      setStatus("err", "测速失败，换个节点重试。");
+      setStatus("err", "statusSpeedFail");
       setRunning(false);
     });
   }
   function runFull(){
     if (state.running) return;
     setRunning(true);
-    Promise.all([quickTest(), sitesTest(), rtcTest()])
+    var speedOk = false;
+    quickTest()
       .then(function(){ return speedTest(); })
+      .then(function(){ speedOk = true; renderEval(); }, function(){ speedOk = false; renderEval(); })
+      .then(function(){ return Promise.all([sitesTest(), rtcTest()]); })
       .then(function(){
-        addRecord(true);
-        setStatus("ok", "全面测试完成，已记入对比 · " + new Date().toLocaleTimeString("zh-CN", {hour12:false}));
-        toast("全面测试完成，已记入对比记录");
-        setRunning(false);
-      }, function(){
-        setStatus("err", "测试未完成，看上面哪一步失败，换节点重试。");
+        if (speedOk && state.ip) {
+          addRecord(true);
+          setStatus("ok", "statusFullDone", {time:timeStr()});
+          toast(t("toastFullDone"));
+        } else {
+          setStatus("err", "statusFullFail");
+        }
         setRunning(false);
       });
   }
 
+  /* ---------- 评论区：GitHub Issues 公开讨论（列表只读拉取，发表走预填链接） ---------- */
+  var cmtState = {status:"idle", items:[]};
+  function cmtSummary(){
+    var lines = ["### " + t("cmtSummary"),
+      "- " + t("node") + ": " + (state.loc || t("locUnknown")) + (state.isp ? " (" + state.isp + ")" : ""),
+      "- " + t("proxy") + ": " + proxyText(state.proxyCode) + " · " + typeName(state.type),
+      "- " + t("purity") + ": " + (state.purity == null ? "--" : state.purity),
+      "- " + t("lat") + ": " + (state.ping == null ? "--" : fmt(state.ping,0) + " ms") +
+        " · " + t("down") + ": " + (state.down == null ? "--" : fmt(state.down) + " Mbps") +
+        " · " + t("up") + ": " + (state.up == null ? "--" : fmt(state.up) + " Mbps")];
+    return lines.join("\n");
+  }
+  function cmtCompose(){
+    var text = $("cmtText").value.trim();
+    var cat = t($("cmtCat").value);
+    var first = text.split("\n")[0].trim();
+    var title = "[" + cat + "] " + (first ? first.slice(0, 60) : cat);
+    var body = text;
+    if ($("cmtAttach").checked) body += "\n\n---\n" + cmtSummary();
+    body += "\n\n---\n" + t("cmtFrom") + ": https://6699wuo.yzz.me/";
+    return {title:title, body:body, text:text};
+  }
+  function cmtUpdateLink(){
+    var c = cmtCompose();
+    $("cmtPost").href = "https://github.com/wwst759/vpn-node-tester/issues/new?title=" +
+      encodeURIComponent(c.title) + "&body=" + encodeURIComponent(c.body);
+    $("cmtCount").textContent = $("cmtText").value.length + " / 2000";
+  }
+  function renderComments(){
+    $("cmtText").setAttribute("placeholder", t("cmtPlaceholder"));
+    var box = $("cmtList");
+    if (cmtState.status === "loading" || cmtState.status === "idle") {
+      box.innerHTML = '<p class="empty">' + esc(t("cmtLoading")) + "</p>";
+    } else if (cmtState.status === "error") {
+      box.innerHTML = '<p class="empty">' + esc(t("cmtError")) + "</p>";
+    } else if (!cmtState.items.length) {
+      box.innerHTML = '<p class="empty">' + esc(t("cmtEmpty")) + "</p>";
+    } else {
+      box.innerHTML = cmtState.items.map(function(it){
+        var when = "";
+        try { when = new Date(it.updated_at).toLocaleDateString(LOCALES[lang]); } catch(e){}
+        var labels = (it.labels || []).slice(0, 2).map(function(l){ return l && l.name; })
+          .filter(Boolean).join(" · ");
+        return '<div class="cmt-item"><a class="ctitle" href="' + esc(it.html_url) +
+          '" target="_blank" rel="noopener">' + esc(it.title) + "</a>" +
+          '<div class="cmt-meta"><span class="cmt-state ' + (it.state === "open" ? "open" : "closed") + '">' +
+          esc(t(it.state === "open" ? "cmtOpen" : "cmtClosed")) + "</span>@" +
+          esc(it.user && it.user.login ? it.user.login : "?") +
+          (when ? " · " + esc(when) : "") +
+          " · " + esc(t("cmtReplies", {n:it.comments || 0})) +
+          (labels ? " · " + esc(labels) : "") + "</div></div>";
+      }).join("");
+    }
+    cmtUpdateLink();
+  }
+  function loadComments(){
+    if (cmtState.status === "loading") return;
+    cmtState.status = "loading"; renderComments();
+    fetchT("https://api.github.com/repos/wwst759/vpn-node-tester/issues?state=all&sort=updated&direction=desc&per_page=8",
+      {headers:{Accept:"application/vnd.github+json"}, priority:"low"}, 9000)
+      .then(function(r){ if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function(list){
+        cmtState.items = (Array.isArray(list) ? list : [])
+          .filter(function(it){ return it && !it.pull_request; }).slice(0, 8);
+        cmtState.status = "ok"; renderComments();
+      }, function(){
+        cmtState.status = "error"; renderComments();
+      });
+  }
+  $("cmtText").addEventListener("input", cmtUpdateLink);
+  $("cmtCat").addEventListener("change", cmtUpdateLink);
+  $("cmtAttach").addEventListener("change", cmtUpdateLink);
+  $("cmtPost").addEventListener("click", function(e){
+    if (!$("cmtText").value.trim()) {
+      e.preventDefault(); toast(t("cmtEmptyToast")); $("cmtText").focus(); return;
+    }
+    cmtUpdateLink();
+  });
+  $("cmtCopy").addEventListener("click", function(){
+    if (!$("cmtText").value.trim()) { toast(t("cmtEmptyToast")); $("cmtText").focus(); return; }
+    var c = cmtCompose();
+    copyText(c.title + "\n\n" + c.body, t("cmtCopied"));
+  });
+  $("cmtRefresh").addEventListener("click", loadComments);
+  var cmtPromptBtns = document.querySelectorAll("[data-prompt]");
+  for (var _pi = 0; _pi < cmtPromptBtns.length; _pi++) {
+    cmtPromptBtns[_pi].addEventListener("click", function(){
+      var ta = $("cmtText"), p = t(this.getAttribute("data-prompt"));
+      if (ta.value.indexOf(p) < 0) ta.value = (ta.value.trim() ? ta.value.replace(/\s+$/, "") + "\n" : "") + p;
+      cmtUpdateLink(); ta.focus();
+    });
+  }
+
+  /* ---------- 语言切换：静态文案 + 已测结果整页重绘，不重新发请求 ---------- */
+  var i18nEls = null, i18nHtmlEls = null;
+  function applyLang(next){
+    lang = I18N[next] ? next : "zh";
+    document.documentElement.lang = LOCALES[lang];
+    document.title = t("title");
+    $("metaDesc").setAttribute("content", t("metaDesc"));
+    $("langSel").value = lang;
+    $("dialSvg").setAttribute("aria-label", t("dialAria"));
+    if (!i18nEls) {
+      i18nEls = document.querySelectorAll("[data-i18n]");
+      i18nHtmlEls = document.querySelectorAll("[data-i18n-html]");
+    }
+    for (var i = 0; i < i18nEls.length; i++) {
+      var key = i18nEls[i].getAttribute("data-i18n");
+      if (i18nEls[i].id === "btnFull") continue;
+      i18nEls[i].textContent = t(key);
+    }
+    for (var j = 0; j < i18nHtmlEls.length; j++) {
+      i18nHtmlEls[j].innerHTML = t(i18nHtmlEls[j].getAttribute("data-i18n-html"));
+    }
+    $("btnFull").textContent = state.running ? t("testing") : t("start");
+    $("statusText").textContent = t(state.status.key, state.status.vars);
+    dialPhaseEl.textContent = t(state.dialPhase.key, state.dialPhase.vars);
+    $("speedPhase").textContent = t(state.speedPhase.key, state.speedPhase.vars);
+    renderResult(); renderExit(); renderPurity(); renderLeaks(); renderEval();
+    renderRecords(); renderSiteTexts(); renderComments();
+  }
+
   $("btnFull").addEventListener("click", runFull);
-  $("btnQuick").addEventListener("click", runQuick);
+  $("btnQuick").addEventListener("click", function(){ runQuick(false); });
   $("btnSpeed").addEventListener("click", runSpeedOnly);
+  $("langSel").addEventListener("change", function(){ applyLang(this.value); });
   $("btnCopyIp").addEventListener("click", function(){
-    if (state.ip) copyText(state.ip, "出口 IP 已复制");
-    else toast("还没测出出口 IP");
+    if (state.ip) copyText(state.ip, t("ipCopied"));
+    else toast(t("ipNotYet"));
   });
   $("btnAddRec").addEventListener("click", function(){ addRecord(false); });
   $("btnClearRec").addEventListener("click", function(){
-    state.records = []; renderRecords(); toast("对比记录已清空");
+    state.records = []; renderRecords(); toast(t("recCleared"));
   });
   $("btnCopyReport").addEventListener("click", function(){
-    if (!state.records.length) { toast("还没有对比记录"); return; }
-    var lines = ["VPN 节点对比（" + new Date().toLocaleString("zh-CN", {hour12:false}) + "）"];
+    if (!state.records.length) { toast(t("recEmptyToast")); return; }
+    var lines = [t("reportTitle", {time:new Date().toLocaleString(LOCALES[lang], {hour12:false})})];
     state.records.forEach(function(r, i){
-      lines.push("#" + (i+1) + " 节点 " + r.loc + (r.isp ? "（" + r.isp + "）" : "") +
-        " | IP " + r.ip + " | 代理 " + (r.proxy || "未判定") + " | " + r.type +
-        " | 纯净度 " + (r.purity == null ? "--" : r.purity) +
-        " | 延迟 " + (r.ping == null ? "--" : fmt(r.ping,0) + "ms") +
-        " | 下载 " + (r.down == null ? "--" : fmt(r.down) + "Mbps") +
-        " | 上传 " + (r.up == null ? "--" : fmt(r.up) + "Mbps"));
+      lines.push("#" + (i+1) + " " + t("node") + " " + (r.loc || t("locUnknown")) +
+        (r.isp ? " (" + r.isp + ")" : "") +
+        " | IP " + r.ip + " | " + t("proxy") + " " + proxyText(r.proxyCode) +
+        " | " + typeName(r.type) +
+        " | " + t("purity") + " " + (r.purity == null ? "--" : r.purity) +
+        " | " + t("lat") + " " + (r.ping == null ? "--" : fmt(r.ping,0) + "ms") +
+        " | " + t("down") + " " + (r.down == null ? "--" : fmt(r.down) + "Mbps") +
+        " | " + t("up") + " " + (r.up == null ? "--" : fmt(r.up) + "Mbps"));
     });
-    copyText(lines.join("\n"), "对比报告已复制");
+    copyText(lines.join("\n"), t("reportCopied"));
   });
 
+  buildDial();
   renderSitesInit();
-  runQuick();
+  applyLang(detectLang());
+  runQuick(true);
+  /* 评论列表闲时再拉，不抢首屏检测的带宽 */
+  whenIdle(loadComments);
 })();
 </script>
 </body>
