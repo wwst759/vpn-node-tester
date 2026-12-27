@@ -21,6 +21,12 @@ Just open `index.html` in a browser. No build step, no backend. All checks run i
 
 Help wanted: test with VPN nodes in different regions — is the page laggy, are results accurate, which checks fail? Please share node region, browser, latency/speed results and issues via Issues. Do not post your real IP or account details.
 
+## 免责声明 / Disclaimer
+
+本项目为 AI 制作，检测结果仅供参考，不保证准确性；请勿用于违法用途，使用风险自担。
+
+This project was made by AI. Results are for reference only with no guarantee of accuracy; do not use for unlawful purposes, use at your own risk.
+
 ## License
 
 MIT
